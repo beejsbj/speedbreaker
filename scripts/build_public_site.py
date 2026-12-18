@@ -9,6 +9,7 @@ from html import escape
 from pathlib import Path
 import re
 import shutil
+from urllib.parse import quote, urlencode
 import markdown
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -52,13 +53,12 @@ def page(name, title, description, content):
     (OUT / name).write_text(doc)
 
 
-# Signups land in a Google Form owned by Burooj; he adds each address to the tester group by hand,
-# because Google Groups does not let people join it themselves.
-TEST_FORM = "https://docs.google.com/forms/d/e/1FAIpQLSfflI9hpFrBgZoSNiMLFrtoLupLkKYHInzG-wkfA1qwRUIJYA/formResponse"
-TEST_FORM_FIELD = "entry.2041371387"
+TEST_GROUP = "https://groups.google.com/g/speedbreaker-testers"
+# Some signed-in visitors only see "Contact owners and managers". Keep a manual way in.
+TEST_FORM = "https://docs.google.com/forms/d/e/1FAIpQLSfflI9hpFrBgZoSNiMLFrtoLupLkKYHInzG-wkfA1qwRUIJYA/viewform"
 TEST_OPT_IN = "https://play.google.com/apps/testing/dev.burooj.speedbreaker"
 TEST_FEEDBACK = "burooj.bj+playsupport@gmail.com"
-# The tester page is a short flow, not a document: one column, two buttons, the app's palette.
+TEST_STORE = "https://play.google.com/store/apps/details?id=dev.burooj.speedbreaker"
 TEST_STYLE = """
 :root{--bg:#F7F2E8;--card:#FBF8F2;--ink:#1C1B17;--soft:#5F5A4F;--line:#DCD3C2;--moss:#4F6450;
 --on-moss:#F7F2E8;--wash:#DFE5D6;color-scheme:light dark}
@@ -68,23 +68,20 @@ TEST_STYLE = """
 font:17px/1.55 system-ui,sans-serif;-webkit-text-size-adjust:100%}
 main{max-width:480px;margin:0 auto;padding:40px 20px 56px}
 .mark{display:block;width:44px;height:44px;color:var(--ink);margin-bottom:24px}
-h1{font:400 32px/1.2 Georgia,serif;margin:0 0 12px}.lead{color:var(--soft);margin:0 0 32px}
+h1{font:400 32px/1.2 Georgia,serif;margin:0 0 12px}.lead{color:var(--soft);margin:0 0 20px}
 ol{list-style:none;margin:0;padding:0;display:grid;gap:14px}
 li{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:20px;
-display:grid;grid-template-columns:32px 1fr;column-gap:14px}
+display:grid;grid-template-columns:32px minmax(0,1fr);column-gap:14px}
 .n{width:32px;height:32px;border-radius:50%;background:var(--wash);color:var(--moss);
 display:grid;place-items:center;font-weight:600;font-size:15px}
-li.done .n{background:var(--moss);color:var(--on-moss)}
+li{scroll-margin-top:16px}a{overflow-wrap:anywhere;text-underline-offset:3px}
 h2{font:400 21px/1.3 Georgia,serif;margin:3px 0 4px}li p{margin:0;color:var(--soft)}
-.go{grid-column:2;display:block;margin-top:16px;padding:14px 20px;border-radius:999px;
+.go{grid-column:1/-1;display:block;margin-top:16px;padding:14px 20px;border-radius:999px;
 background:var(--moss);color:var(--on-moss);text-align:center;text-decoration:none;font-weight:600}
-li.done .go{background:transparent;color:var(--moss);border:1px solid var(--line)}
-form{grid-column:2;margin-top:16px;display:grid;gap:10px}
-input{font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:14px;
-padding:13px 16px;width:100%}input:focus{outline:2px solid var(--moss);outline-offset:1px}
-button.go{border:0;font:inherit;font-weight:600;cursor:pointer;width:100%;margin-top:0}
-.sent{grid-column:2;margin:16px 0 0;color:var(--moss);display:none}li.done .sent{display:block}
-li.done form{display:none}
+.skip{display:flex;flex-wrap:wrap;gap:8px 20px;margin:0 0 24px;font-size:16px}
+.skip a{padding:6px 0}.help{grid-column:1/-1;font-size:15px;margin-top:14px}
+a:focus-visible{outline:3px solid var(--moss);outline-offset:4px}
+@media(max-width:370px){li{padding:16px;column-gap:10px}main{padding:24px 14px}}
 .note{margin:28px 0 0;padding:16px 20px;border-radius:16px;background:var(--wash);font-size:15px}
 footer{margin-top:28px;color:var(--soft);font-size:15px}a{color:var(--moss)}
 """
@@ -95,7 +92,11 @@ def tester_page():
             'stroke="currentColor" stroke-width="8" stroke-linecap="round">'
             '<path d="M 49,24 C 10,37 10,91 49,104"/><path d="M 79,24 C 118,37 118,91 79,104"/>'
             '<circle cx="64" cy="64" r="6" fill="currentColor" stroke="none"/></g></svg>')
-    description = "Help Speedbreaker reach Google Play: join the test in about three minutes."
+    description = "Try Speedbreaker on Android. Take a breath before opening an app and tell Burooj how it went."
+    feedback = urlencode({
+        "subject": "Speedbreaker tester feedback",
+        "body": "When the pause appeared, I…\r\n\r\nOne thing I’d change…",
+    }, quote_via=quote)
     doc = f'''<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Test Speedbreaker</title><meta name="description" content="{escape(description, quote=True)}">
@@ -110,55 +111,36 @@ def tester_page():
 <meta name="twitter:card" content="summary_large_image"><meta name="twitter:image" content="{SITE}{SHARE_IMAGE}">
 <style>{TEST_STYLE}</style></head><body><main>
 <a href="./" aria-label="Speedbreaker">{mark}</a>
-<h1>Help Speedbreaker reach Google&nbsp;Play</h1>
-<p class="lead">Google asks new apps for 12 testers who stay in the test for 14 days in a row.
-It takes about three minutes on an Android phone.</p>
+<h1>Test Speedbreaker on Android</h1>
+<p class="lead">Speedbreaker adds a breathing pause before apps you choose.
+Try it on one app you open often and stay in the test for <b>14 days in a row</b>.</p>
+<nav class="skip" aria-label="Returning testers">
+<a href="#opt-in">Already in the group?</a><a href="#feedback">Give feedback</a></nav>
 <ol>
-<li id="join"><span class="n">1</span><div><h2>Send your Gmail address</h2>
-<p>The one on your Android phone. Burooj adds you to the test, usually within a day.</p></div>
-<form action="{TEST_FORM}" method="post" target="_blank">
-<input type="email" name="{TEST_FORM_FIELD}" required autocomplete="email" inputmode="email"
-placeholder="you@gmail.com" aria-label="Gmail address">
-<button class="go" type="submit">Send</button></form>
-<p class="sent">Sent. Burooj will let you know when you’re added.</p></li>
-<li id="opt-in"><span class="n">2</span><div><h2>Become a tester</h2>
-<p>Once you’re added, tap <b>Become a tester</b>, then install Speedbreaker from Google Play.</p></div>
-<a class="go" href="{TEST_OPT_IN}" target="_blank" rel="noopener">Become a tester</a></li>
-<li><span class="n">3</span><div><h2>Set it up and keep it</h2>
-<p>Open it, turn it on when it asks, and pick one app you open too often.
-Then keep it installed, and stay in the test, for 14 days in a row.</p></div></li>
+<li id="join"><span class="n" aria-hidden="true">1</span><div><h2>Join the Google Group</h2>
+<p>Sign in with your Play Store account. Tap <b>Join group</b>, confirm in the pop-up, then come back here.
+You can choose <b>No email</b> and uncheck the profile link for privacy.</p></div>
+<a class="go" href="{TEST_GROUP}" target="_blank" rel="noopener">Open Google Groups</a>
+<p class="help">Seeing “You don’t have permission”? Look for <b>Join group</b> above it.
+If it’s missing,
+<a href="{TEST_FORM}" target="_blank" rel="noopener">ask Burooj to add you</a> and wait for his email before step 2.</p></li>
+<li id="opt-in"><span class="n" aria-hidden="true">2</span><div><h2>Join the Play test</h2>
+<p>On Google Play, use the same account and tap <b>Become a tester</b>.
+Then follow the download link to install Speedbreaker.</p></div>
+<a class="go" href="{TEST_OPT_IN}" target="_blank" rel="noopener">Become a tester</a>
+<p class="help">Already enrolled? <a href="{TEST_STORE}" target="_blank" rel="noopener">Install from Google Play</a>.
+If Play says “App not available”, check the account on both pages and try again later.</p></li>
+<li id="feedback"><span class="n" aria-hidden="true">3</span><div><h2>Try one pause</h2>
+<p>Enable Speedbreaker in Accessibility, pick an app, then open it.
+When the pause appeared, what did you do next? If you got stuck, where?</p></div>
+<a class="go" href="mailto:{TEST_FEEDBACK}?{escape(feedback, quote=True)}">Send feedback by email</a>
+<p class="help">One line is enough. You can also leave private feedback on the
+<a href="{TEST_STORE}" target="_blank" rel="noopener">Play Store listing</a>.</p></li>
 </ol>
-<p class="note">Installed Speedbreaker from GitHub before? Uninstall that copy first;
-Play can’t install over it.</p>
-<footer>Thoughts or problems: <a href="mailto:{TEST_FEEDBACK}">{TEST_FEEDBACK}</a>.
-Thank you for the fourteen days.</footer>
-</main><script>
-// A step you have done stays ticked when you come back to this page.
-const tick = (step, key) => {{
-  step.classList.add("done");
-  try {{ localStorage.setItem(key, "1"); }} catch (e) {{}}
-}};
-for (const id of ["join", "opt-in"]) {{
-  const step = document.getElementById(id), key = "sb-test-" + id;
-  try {{ if (localStorage.getItem(key)) step.classList.add("done"); }} catch (e) {{}}
-}}
-// Send the address without leaving the page; Google's form gives no readable reply, so a
-// finished request counts as sent. Without script, the form posts to Google in a new tab.
-const join = document.getElementById("join"), form = join.querySelector("form");
-form.addEventListener("submit", async (event) => {{
-  event.preventDefault();
-  const button = form.querySelector("button");
-  button.disabled = true; button.textContent = "Sending…";
-  try {{
-    await fetch(form.action, {{ method: "POST", mode: "no-cors", body: new FormData(form) }});
-    tick(join, "sb-test-join");
-  }} catch (e) {{
-    button.disabled = false; button.textContent = "Couldn’t send. Try again";
-  }}
-}});
-const optIn = document.getElementById("opt-in");
-optIn.querySelector(".go").addEventListener("click", () => tick(optIn, "sb-test-opt-in"));
-</script></body></html>'''
+<p class="note">Using the GitHub version? Switching to Play requires uninstalling it first.
+That clears your settings and totals. Use another phone if you want to keep them.</p>
+<footer>Need help? <a href="mailto:{TEST_FEEDBACK}">{TEST_FEEDBACK}</a></footer>
+</main></body></html>'''
     (OUT / "test.html").write_text(doc)
 
 
