@@ -4,6 +4,7 @@ import dev.burooj.speedbreaker.model.AppPolicy
 import dev.burooj.speedbreaker.model.Settings
 import dev.burooj.speedbreaker.model.TimeWindow
 import dev.burooj.speedbreaker.model.WeeklySchedule
+import dev.burooj.speedbreaker.model.nextStartAfter
 import java.time.LocalDateTime
 import java.time.ZoneId
 import org.junit.Assert.assertEquals
@@ -98,11 +99,46 @@ class HomeStatusTest {
     }
 
     @Test
-    fun emptyWeeksAndEmptyOverridesNeverImplyActiveHours() {
+    fun aStartInTheSpringGapUsesTheFirstActiveInstant() {
+        // Toronto jumps from 01:59 to 03:00 on Sunday, March 8.
+        val before = LocalDateTime.of(2026, 3, 8, 1, 59).atZone(zone)
+        val hours = WeeklySchedule(mapOf(7 to TimeWindow(150, 195))) // 02:30–03:15
+        val target = settings(AppPolicy(), schedule = hours)
+        val resting = status(target, before.toInstant().toEpochMilli(), use24Hour = true)
+        assertEquals("Resting until 03:00", resting.pillText)
+        assertEquals("app.0’s active hours start at 03:00. Open it then for your first breath.", resting.firstBreath)
+        assertEquals("Active · 1 app", status(target, before.plusMinutes(1).toInstant().toEpochMilli()).pillText)
+    }
+
+    @Test
+    fun aWindowSkippedEntirelyByTheSpringGapCanNextStartTwoWeeksOut() {
+        val afterLastWindow = LocalDateTime.of(2026, 3, 1, 4, 0).atZone(zone)
+        val hours = WeeklySchedule(mapOf(7 to TimeWindow(150, 180))) // 02:30–03:00, end exclusive
+        val followingSunday = LocalDateTime.of(2026, 3, 15, 2, 30).atZone(zone)
+        assertEquals(followingSunday, hours.nextStartAfter(afterLastWindow))
+    }
+
+    @Test
+    fun emptyOverridesPointToTheAppsOwnSchedule() {
         val empty = AppPolicy(schedule = WeeklySchedule())
-        assertEquals(HomeSchedule.NoActiveDays, status(settings(AppPolicy(), schedule = WeeklySchedule()), at(19, 6)))
-        assertEquals(HomeSchedule.NoActiveDays, status(settings(empty, empty), at(19, 10)))
-        assertEquals(HomeSchedule.NoActiveDays, status(settings(empty, schedule = null), at(19, 10)))
+        val custom = status(settings(empty, empty), at(19, 10))
+        assertEquals("No active days", custom.pillText)
+        assertEquals("No active days", custom.description)
+        assertEquals("In a chosen app’s Schedule, add a day or select Default.", custom.firstBreath)
+        assertEquals(custom.firstBreath, status(settings(empty, schedule = null), at(19, 10)).firstBreath)
+
+        // Selecting Default alone cannot help when the default is also empty.
+        val bothEmpty = status(settings(empty, schedule = WeeklySchedule()), at(19, 10))
+        assertEquals("In a chosen app’s Schedule, add a day for breaths to begin.", bothEmpty.firstBreath)
+    }
+
+    @Test
+    fun aChosenAppThatInheritsAnEmptyWeekCanUseTheDefaultSchedule() {
+        val mixed = settings(AppPolicy(schedule = WeeklySchedule()), AppPolicy(), schedule = WeeklySchedule())
+        val inactive = status(mixed, at(19, 6))
+        assertEquals("No active days", inactive.pillText)
+        assertEquals("Choose at least one day in Schedule for breaths to begin.", inactive.firstBreath)
+        assertNull(pauseNote(inactive, notificationsAllowed = false))
     }
 
     @Test
@@ -114,7 +150,6 @@ class HomeStatusTest {
             pauseNote(active, notificationsAllowed = false),
         )
         assertNull(pauseNote(status(settings(AppPolicy()), at(19, 6)), notificationsAllowed = false))
-        assertNull(pauseNote(HomeSchedule.NoActiveDays, notificationsAllowed = false))
     }
 
     private fun setup(protection: Protection, hasApps: Boolean = false, hasBreathed: Boolean = false) =

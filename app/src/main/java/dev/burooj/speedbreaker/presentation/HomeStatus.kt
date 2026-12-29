@@ -24,10 +24,16 @@ internal sealed class HomeSchedule(
         firstBreath = "$appLabel’s active hours start $starts. Open it then for your first breath.",
     )
 
-    data object NoActiveDays : HomeSchedule(
+    class NoActiveDays(settings: Settings) : HomeSchedule(
         pillText = "No active days",
         description = "No active days",
-        firstBreath = "Choose at least one day in Schedule for breaths to begin.",
+        firstBreath = when {
+            settings.apps.values.any { it.schedule == null } ->
+                "Choose at least one day in Schedule for breaths to begin."
+            settings.schedule?.days?.isEmpty() == true ->
+                "In a chosen app’s Schedule, add a day for breaths to begin."
+            else -> "In a chosen app’s Schedule, add a day or select Default."
+        },
     )
 }
 
@@ -52,7 +58,7 @@ internal fun homeSchedule(
 
     val (app, next) = schedules.mapNotNull { (app, schedule) ->
         schedule.nextStartAfter(now)?.let { app to it }
-    }.minByOrNull { it.second.toInstant() } ?: return HomeSchedule.NoActiveDays
+    }.minByOrNull { it.second.toInstant() } ?: return HomeSchedule.NoActiveDays(settings)
     val time = formatMinute(next.hour * 60 + next.minute, use24Hour)
     val day = if (next.toLocalDate() == now.toLocalDate()) "" else "${WEEKDAY_NAMES[next.dayOfWeek.value - 1]} "
     return HomeSchedule.Resting(until = "$day$time", starts = "${day}at $time", appLabel = label(app))
