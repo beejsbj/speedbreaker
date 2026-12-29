@@ -64,7 +64,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -559,7 +558,7 @@ private fun RedirectTiles(redirects: List<RedirectDestination>, onChoice: (Choic
     BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 24.dp)) {
         // Keep one row when every label fits. Use the actual choices pane width in landscape.
         val gap = 8.dp
-        val measurer = rememberTextMeasurer()
+        val measurer = androidx.compose.ui.text.rememberTextMeasurer()
         val style = MaterialTheme.typography.labelMedium
         val widest = redirects.maxOf { measurer.measure(it.label, style).size.width }
         val tileWidth = maxOf(RedirectIconSize, with(LocalDensity.current) { widest.toDp() }) +
@@ -611,6 +610,7 @@ private fun RedirectTile(
             Spacer(Modifier.height(8.dp))
             Text(
                 text = destination.label,
+                modifier = Modifier.fillMaxWidth(),
                 style = MaterialTheme.typography.labelMedium,
                 textAlign = TextAlign.Center,
             )
