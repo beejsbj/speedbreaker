@@ -53,6 +53,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.StrokeCap
@@ -79,6 +80,7 @@ import dev.burooj.speedbreaker.presentation.theme.Motion
 import dev.burooj.speedbreaker.presentation.theme.SpeedbreakerTheme
 import kotlinx.coroutines.delay
 import kotlin.math.ceil
+import kotlin.math.roundToLong
 
 internal data class RedirectDestination(
     val packageName: String,
@@ -598,6 +600,10 @@ private fun RedirectTile(
     }
 }
 
+/** Only the reflection prompt waits. Never scale the hard lock or the action gates. */
+internal fun revealDelayMs(delayMs: Int, scale: MotionDurationScale?): Long =
+    (delayMs * (scale?.scaleFactor ?: 1f)).roundToLong()
+
 /**
  * Fades (and, with motion on, gently rises) content in after [delayMs].
  * Springs have no built-in delay, so the stagger holds the target back instead.
@@ -613,8 +619,10 @@ private fun Reveal(
 ) {
     val state = remember { MutableTransitionState(initiallyVisible) }
     val stagger = motionEnabled && !LocalStillBreath.current
-    LaunchedEffect(visible) {
-        if (visible && stagger && !state.currentState) delay(delayMs.toLong())
+    LaunchedEffect(visible, stagger) {
+        if (visible && stagger && !state.currentState) {
+            delay(revealDelayMs(delayMs, coroutineContext[MotionDurationScale]))
+        }
         state.targetState = visible
     }
     val enter = if (!motionEnabled) {
