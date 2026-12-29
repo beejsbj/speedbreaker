@@ -37,3 +37,71 @@ class ReleasePolicyTest(unittest.TestCase):
         main = source[source.index('def main'):]
         self.assertLess(main.index('enforce_release_policy('), main.index('getpass.getpass'))
         self.assertLess(main.index('enforce_release_policy('), main.index('SPEEDBREAKER_RELEASE_PASSWORD'))
+
+
+class ReleaseSourceTest(unittest.TestCase):
+    def setUp(self):
+        import tempfile
+
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        self.enterContext(patch.object(release, "ROOT", self.root))
+        release.run(["git", "init", "-q"])
+        for name in ("gradlew", "gradlew.bat"):
+            (self.root / name).write_text("original")
+        self.commit()
+
+    def commit(self):
+        release.run(["git", "add", "."])
+        release.run(["git", "-c", "user.name=Test", "-c", "user.email=test@example.org",
+                     "commit", "-qm", "fixture"])
+
+    def test_dirty_wrappers_stop_before_build(self):
+        for name in ("gradlew", "gradlew.bat"):
+            with self.subTest(name=name):
+                (self.root / name).write_text("changed")
+                if name.endswith(".bat"):
+                    release.run(["git", "add", name])
+                self.check_rejected("Commit source", expect_build=False)
+                self.commit()
+
+    def test_build_changes_stop_before_credentials(self):
+        def dirty():
+            (self.root / "gradlew").write_text("changed")
+
+        self.check_rejected("Commit source", build=dirty)
+
+        # Start clean again, then commit a change during the simulated build.
+        self.commit()
+
+        def change_revision():
+            (self.root / "gradlew").write_text("new revision")
+            self.commit()
+
+        self.check_rejected("Source revision changed", build=change_revision)
+
+    def check_rejected(self, message, build=None, expect_build=True):
+        original_run = release.run
+        builds = []
+
+        def simulate(args, **kwargs):
+            if args[0] == "git":
+                return original_run(args, **kwargs)
+            self.assertEqual(args[0], str(self.root / "gradlew"))
+            builds.append(args)
+            if build:
+                build()
+
+        with (patch.object(sys, "argv", ["package_release.py"]),
+              patch.object(Path, "is_file", return_value=True),
+              patch.object(release, "run", side_effect=simulate),
+              patch.object(release, "read_badging"),
+              patch.object(release, "enforce_release_policy"),
+              patch.object(release.getpass, "getpass", side_effect=AssertionError),
+              patch.object(release, "sign_release", side_effect=AssertionError),
+              patch.object(sys, "stderr") as stderr,
+              self.assertRaises(SystemExit)):
+            release.main()
+        self.assertIn(message, str(stderr.write.call_args_list))
+        self.assertEqual(len(builds), int(expect_build))
