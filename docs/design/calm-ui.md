@@ -46,9 +46,11 @@ overlay keeps its existing `BreakerOverlay` signature.
   reopens the app the moment it is switched on (or Phone is allowed in app
   info), so nobody has to find their way back.
 - **Home** is also the setup checklist. While breaths work and apps are chosen,
-  it opens with a card: a moss status pill carrying the breathing mark ("Active · 3
-  apps", or a plain "Resting until 9 AM" with the mark held still when every app is
-  outside its schedule), then the breathing total as the one large serif figure with
+  its status pill counts apps within their hours (“Active · 2 apps”). When all
+  apps are resting, the mark holds still and the pill gives the next start or
+  says “No active days”. Before the first breath, the guidance names an active
+  app, gives the next start or explains where to add a day. The card shows
+  the breathing total as the one large serif figure with
   its unit as a small label ("18 min"), and Breaths and Today as two smaller labelled
   figures under a rule ("No breaths yet" before the first; a quiet line when Pause
   needs notifications). Tapping the pill brings the apps into view. Numbers are set
@@ -186,6 +188,7 @@ export ANDROID_SDK_ROOT=/usr/lib/android-sdk JAVA_HOME=/usr/lib/jvm/java-17-open
 | ![](screenshots/settings-15-home-off-after-use.png) Switched off after use | |
 | ![](screenshots/settings-11-home-first-breath.png) Before the first breath | ![](screenshots/settings-12-home-notifications-blocked.png) Pause needs notifications |
 | ![](screenshots/settings-13-home-resting.png) Resting until the next hours | ![](screenshots/settings-07-home-large-text.png) Home at 160% text |
+| ![](screenshots/settings-23-home-no-active-days.png) Empty week at 160% text | ![](screenshots/settings-24-home-first-breath-resting.png) Before active hours in landscape |
 | ![](screenshots/settings-22-home-choices-not-counted-yet.png) Just updated: nothing counted yet | ![](screenshots/stats-01-your-breaths.png) Your breaths |
 | ![](screenshots/stats-02-your-breaths-not-counted-yet.png) Your breaths, nothing counted yet | ![](screenshots/stats-04-your-breaths-no-detours.png) No detours chosen |
 | ![](screenshots/stats-03-your-breaths-large-text.png) Your breaths at 160% text | |
