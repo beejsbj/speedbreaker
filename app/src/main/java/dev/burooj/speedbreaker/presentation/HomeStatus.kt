@@ -6,44 +6,64 @@ import dev.burooj.speedbreaker.model.nextStartAfter
 import java.time.Instant
 import java.time.ZoneId
 
-/**
- * When every chosen app is outside its effective schedule, the soonest start among them ("9 AM",
- * or "Mon 9 AM" when it is not today). Null when any app is active now, none is chosen, or no
- * schedule ever starts again.
- */
-internal fun restingUntil(settings: Settings, nowEpochMs: Long, zone: ZoneId, use24Hour: Boolean): String? {
-    if (settings.apps.isEmpty()) return null
-    val now = Instant.ofEpochMilli(nowEpochMs).atZone(zone)
-    val schedules = settings.apps.values.map { it.schedule ?: settings.schedule }
-    if (schedules.any { it.isActiveAt(now) }) return null
-    val next = schedules.mapNotNull { it.nextStartAfter(now) }.minByOrNull { it.toInstant() } ?: return null
-    val time = formatMinute(next.hour * 60 + next.minute, use24Hour)
-    return if (next.toLocalDate() == now.toLocalDate()) time else "${WEEKDAY_NAMES[next.dayOfWeek.value - 1]} $time"
+/** Home shows this only once the service is ready and at least one app has been chosen. */
+internal sealed class HomeSchedule(
+    val pillText: String,
+    val description: String,
+    val firstBreath: String,
+) {
+    class Active(count: Int, appLabel: String?) : HomeSchedule(
+        pillText = "Active · ${appsPhrase(count)}",
+        description = "Speedbreaker is active on ${appsPhrase(count)}",
+        firstBreath = "Open ${appLabel ?: "a chosen app"} and your first one begins.",
+    )
+
+    class Resting(until: String, starts: String, appLabel: String) : HomeSchedule(
+        pillText = "Resting until $until",
+        description = "Speedbreaker is on, resting until $until",
+        firstBreath = "$appLabel’s active hours start $starts. Open it then for your first breath.",
+    )
+
+    data object NoActiveDays : HomeSchedule(
+        pillText = "No active days",
+        description = "No active days",
+        firstBreath = "Choose at least one day in Schedule for breaths to begin.",
+    )
 }
 
-/**
- * The words in Home's status pill while Speedbreaker is able to breathe. Resting is the current
- * truth, so it replaces the app count.
- */
-internal fun statusPillText(appCount: Int, restingUntil: String?): String =
-    if (restingUntil != null) "Resting until $restingUntil" else "Active · ${appsPhrase(appCount)}"
+private fun appsPhrase(count: Int): String = if (count == 1) "1 app" else "$count apps"
 
-/** What TalkBack hears: the mark is decoration, so the words carry the meaning. The tap has its own label. */
-internal fun statusPillDescription(appCount: Int, restingUntil: String?): String =
-    if (restingUntil != null) {
-        "Speedbreaker is on, resting until $restingUntil"
-    } else {
-        "Speedbreaker is active on ${appsPhrase(appCount)}"
+/** An app's own hours replace the default, even when its week is empty. */
+internal fun homeSchedule(
+    settings: Settings,
+    nowEpochMs: Long,
+    zone: ZoneId,
+    use24Hour: Boolean,
+    label: (String) -> String,
+): HomeSchedule {
+    val now = Instant.ofEpochMilli(nowEpochMs).atZone(zone)
+    val schedules = settings.apps.mapValues { (_, policy) -> policy.schedule ?: settings.schedule }
+    val active = schedules.filterValues { it.isActiveAt(now) }.keys
+    if (active.isNotEmpty()) {
+        // "A chosen app" is safe only if all of them are active. Otherwise name one that is.
+        val example = if (active.size == 1 || active.size < schedules.size) label(active.first()) else null
+        return HomeSchedule.Active(active.size, example)
     }
 
-private fun appsPhrase(count: Int): String = if (count == 1) "1 app" else "$count apps"
+    val (app, next) = schedules.mapNotNull { (app, schedule) ->
+        schedule.nextStartAfter(now)?.let { app to it }
+    }.minByOrNull { it.second.toInstant() } ?: return HomeSchedule.NoActiveDays
+    val time = formatMinute(next.hour * 60 + next.minute, use24Hour)
+    val day = if (next.toLocalDate() == now.toLocalDate()) "" else "${WEEKDAY_NAMES[next.dayOfWeek.value - 1]} "
+    return HomeSchedule.Resting(until = "$day$time", starts = "${day}at $time", appLabel = label(app))
+}
 
 /**
  * Blocked notifications only stop Pause, so they are a quiet line under the figures and not a
  * fault. While resting there is no breath to pause, so the line waits.
  */
-internal fun pauseNote(restingUntil: String?, notificationsAllowed: Boolean): String? =
-    if (restingUntil == null && !notificationsAllowed) {
+internal fun pauseNote(schedule: HomeSchedule, notificationsAllowed: Boolean): String? =
+    if (schedule is HomeSchedule.Active && !notificationsAllowed) {
         "Pause 15 min needs notifications. Allow them in Settings."
     } else {
         null
