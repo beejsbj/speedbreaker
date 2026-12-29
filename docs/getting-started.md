@@ -147,7 +147,7 @@ app. Clearing app storage is a reset and deletes your choices and pause state.
 ### A chosen app opens without a breath
 
 Check that the app is still selected, Accessibility is connected, and its
-schedule is currently active. Call-state access must be allowed, and Android
+schedule is currently active. [Phone permission](#phone-permission-optional) is optional. Android
 must not be reporting a call or communication audio. A fifteen-minute Pause suppresses intervention;
 a quick return after Continue can also resume a session without another breath.
 
