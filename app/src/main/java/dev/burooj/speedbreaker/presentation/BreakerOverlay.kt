@@ -58,11 +58,14 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -126,6 +129,7 @@ internal fun BreakerOverlay(
                         targetLabel = targetLabel,
                         trigger = breaker.trigger,
                         unlocked = moment.unlocked,
+                        choiceStatus = moment.choiceStatus,
                         pauseTokensLeft = pauseTokensLeft,
                         pauseResetLabel = pauseResetLabel,
                         pauseAvailable = pauseAvailable,
@@ -166,6 +170,12 @@ private data class BreathMoment(
 ) {
     val breathComplete: Boolean get() = breathRemainingMs == 0L
     val inhaling: Boolean get() = (elapsedMs / BREATH_HALF_MS) % 2 == 0L
+    val choiceStatus: String? get() = when {
+        !unlocked -> null
+        !breathComplete -> "Choices are available. Continue unlocks when the breath ends."
+        totalMs == HARD_LOCK_MS -> "Breath complete. Choices are available, including Continue."
+        else -> "Breath complete. Continue is available."
+    }
 }
 
 private data class OverlayLayout(
@@ -245,6 +255,7 @@ private fun OverlayHeader(
     targetLabel: String,
     trigger: Trigger,
     unlocked: Boolean,
+    choiceStatus: String?,
     pauseTokensLeft: Int,
     pauseResetLabel: String,
     pauseAvailable: Boolean,
@@ -261,7 +272,11 @@ private fun OverlayHeader(
                 text = if (trigger == Trigger.OPENING) "Opening" else "Checking in",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 2.dp),
+                // Keep the live region on a persistent label, separate from the orb's countdown.
+                modifier = Modifier.padding(top = 2.dp).semantics {
+                    liveRegion = LiveRegionMode.Polite
+                    if (choiceStatus != null) stateDescription = choiceStatus
+                },
             )
         }
         if (unlocked) {
