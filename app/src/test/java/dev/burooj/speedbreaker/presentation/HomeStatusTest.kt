@@ -119,6 +119,24 @@ class HomeStatusTest {
     }
 
     @Test
+    fun repeatedHourCanStillProvideTheEarliestStart() {
+        val second = LocalDateTime.of(2026, 11, 1, 1, 15).atZone(zone).withLaterOffsetAtOverlap()
+        val repeated = WeeklySchedule(mapOf(7 to TimeWindow(90, 120)))
+        val later = WeeklySchedule(mapOf(7 to TimeWindow(150, 180)))
+        val targets = settings(AppPolicy(schedule = later), AppPolicy(schedule = repeated))
+        assertEquals(second.plusMinutes(15), repeated.nextStartAfter(second))
+        val resting = status(targets, second.toInstant().toEpochMilli(), use24Hour = true)
+        assertEquals("app.1’s active hours start at 01:30. Open it then for your first breath.", resting.firstBreath)
+    }
+
+    @Test
+    fun rollingBackIntoAWindowReopensItAtTheTransition() {
+        val before = LocalDateTime.of(2026, 11, 1, 1, 59).atZone(zone).withEarlierOffsetAtOverlap()
+        val hours = WeeklySchedule(mapOf(7 to TimeWindow(30, 75)))
+        assertEquals(before.plusMinutes(1), hours.nextStartAfter(before))
+    }
+
+    @Test
     fun emptyOverridesPointToTheAppsOwnSchedule() {
         val empty = AppPolicy(schedule = WeeklySchedule())
         val custom = status(settings(empty, empty), at(19, 10))

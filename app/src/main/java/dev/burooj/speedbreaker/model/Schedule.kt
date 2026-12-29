@@ -39,16 +39,20 @@ internal fun WeeklySchedule?.isActiveAt(local: ZonedDateTime): Boolean {
  */
 internal fun WeeklySchedule?.nextStartAfter(from: ZonedDateTime): ZonedDateTime? {
     if (this == null || days.isEmpty()) return null
-    // A clock change can skip a whole window, so allow its next weekly occurrence too.
+    val rules = from.zone.rules
+    // A clock jump can enter an already-started interval, in either direction.
+    val clockStart = rules.nextTransition(from.toInstant())?.instant?.atZone(from.zone)
+        ?.takeIf { isActiveAt(it) && !isActiveAt(it.minusNanos(1)) }
+    // A gap can skip a whole window, so allow its next weekly occurrence too.
     for (offset in 0L..14L) {
         val date = from.toLocalDate().plusDays(offset)
         val window = days[date.dayOfWeek.value]?.takeIf { it.isValid() } ?: continue
         val requested = date.atStartOfDay().plusMinutes(window.startMinute.toLong())
-        val transition = from.zone.rules.getTransition(requested)
-        // A start in a gap takes effect when the clock jumps, if the window is still open.
-        val localStart = if (transition?.isGap == true) transition.dateTimeAfter else requested
-        val start = localStart.atZone(from.zone)
-        if (start.isAfter(from) && isActiveAt(start)) return start
+        // No offsets in a gap. In a repeated hour, consider both occurrences in time order.
+        for (zoneOffset in rules.getValidOffsets(requested)) {
+            val start = ZonedDateTime.ofStrict(requested, zoneOffset, from.zone)
+            if (start.isAfter(from)) return if (clockStart != null && clockStart.isBefore(start)) clockStart else start
+        }
     }
-    return null
+    return clockStart
 }
