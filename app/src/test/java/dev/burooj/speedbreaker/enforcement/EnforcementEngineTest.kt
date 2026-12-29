@@ -768,6 +768,22 @@ class EnforcementEngineTest {
     }
 
     @Test
+    fun `a new opening takes priority over a simultaneous check-in without losing it`() {
+        val apps = mapOf(TARGET to AppPolicy(continuousSeconds = 10), "z.app" to AppPolicy())
+        val settings = settings(apps = apps)
+        val engine = continuedEngine(settings, continuedAtMs = 12_000)
+
+        val opening = engine.update(settings, observation(visible = apps.keys, elapsedMs = 22_000))
+        assertEquals("z.app", opening.breaker?.packageName)
+        assertEquals(Trigger.OPENING, opening.breaker?.trigger)
+
+        engine.choose(Choice.Continue, settings, observation(visible = apps.keys, elapsedMs = 34_000))
+        val checkIn = engine.update(settings, observation(visible = apps.keys, elapsedMs = 34_250))
+        assertEquals(TARGET, checkIn.breaker?.packageName)
+        assertEquals(Trigger.CONTINUOUS, checkIn.breaker?.trigger)
+    }
+
+    @Test
     fun `visible target keeps its accumulated session through another targets long overlay`() {
         val other = "other.app"
         val apps = mapOf(TARGET to AppPolicy(), other to AppPolicy(continuousSeconds = 10))
