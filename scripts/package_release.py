@@ -35,6 +35,18 @@ def enforce_release_policy(unsigned, aapt, built_locally, runner=run):
                         "--aapt", str(aapt), "--output", str(output)])
 
 
+def require_clean_source(parser):
+    """Bind the receipt to a clean revision, including the wrapper we execute."""
+    commit = run(["git", "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+    inputs = ["app", "gradle", "gradlew", "gradlew.bat", "scripts", "signing",
+              "build.gradle.kts", "settings.gradle.kts", "gradle.properties"]
+    changed = run(["git", "status", "--porcelain", "--untracked-files=all", "--", *inputs],
+                  capture_output=True, text=True).stdout
+    if changed:
+        parser.error("Commit source and packaging changes before building a release")
+    return commit
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--skip-build", action="store_true", help="Sign the already built release APK")
@@ -54,11 +66,8 @@ def main():
     legacy_key = Path(os.environ.get("SPEEDBREAKER_LEGACY_KEYSTORE", str(Path.home() / ".android/debug.keystore"))).expanduser().resolve()
     if not all(path.is_file() for path in (release_key, legacy_key, LINEAGE)):
         parser.error("Restore the original release and legacy keys before signing; never generate replacements for an update")
-    changed = run(["git", "status", "--porcelain", "--", "app", "gradle", "scripts", "signing", "build.gradle.kts", "settings.gradle.kts", "gradle.properties"], capture_output=True, text=True).stdout
-    if changed:
-        parser.error("Commit source and packaging changes before building a release")
-    commit = run(["git", "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
-    tree = run(["git", "rev-parse", "HEAD^{tree}"], capture_output=True, text=True).stdout.strip()
+    commit = require_clean_source(parser)
+    tree = run(["git", "rev-parse", f"{commit}^{{tree}}"], capture_output=True, text=True).stdout.strip()
     if (args.unsigned_apk or args.build_receipt) and not args.skip_build:
         parser.error("Hosted inputs require --skip-build")
     if args.skip_build and not (args.unsigned_apk and args.build_receipt):
@@ -85,6 +94,8 @@ def main():
     except ValueError as error:
         parser.error(str(error))
     enforce_release_policy(unsigned, build_tools / "aapt", not args.skip_build)
+    if require_clean_source(parser) != commit:
+        parser.error("Source revision changed during release preparation")
     password = os.environ.get("SPEEDBREAKER_RELEASE_PASSWORD")
     if not password and args.password_secret:
         response = run(["bjs-bws", "secret", "get", args.password_secret], capture_output=True, text=True)
