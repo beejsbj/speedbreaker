@@ -2,6 +2,7 @@ package dev.burooj.speedbreaker.enforcement
 
 import dev.burooj.speedbreaker.model.AppPolicy
 import dev.burooj.speedbreaker.model.Settings
+import dev.burooj.speedbreaker.model.WeeklySchedule
 import java.time.ZoneOffset
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -102,6 +103,27 @@ class PipUnlockTest {
         val update = engine.update(both, pip(15_000))
         assertEquals(OTHER, update.breaker?.packageName)
         assertEquals(Trigger.OPENING, update.breaker?.trigger)
+    }
+
+    @Test
+    fun `losing eligibility while locked always ends the session`() {
+        for (inactive in listOf(
+            settings.copy(consentAccepted = false),
+            settings.copy(apps = emptyMap()),
+            settings.copy(schedule = WeeklySchedule()),
+        )) {
+            val engine = continuedInPip()
+            assertNull(engine.update(inactive, locked(14_000)).breaker)
+            assertEquals(Trigger.OPENING, engine.tick(pip(15_000)))
+        }
+    }
+
+    @Test
+    fun `an empty wake cannot grant passive return to a later opening`() {
+        val engine = continuedInPip()
+        assertNull(engine.tick(locked(14_000)))
+        assertNull(engine.tick(away(15_000).copy(visiblePackages = emptySet())))
+        assertEquals(Trigger.OPENING, engine.tick(pip(16_000)))
     }
 
     private fun continuedInPip() = EnforcementEngine().also { engine ->

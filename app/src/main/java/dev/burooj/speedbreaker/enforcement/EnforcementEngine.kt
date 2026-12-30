@@ -18,6 +18,10 @@ internal data class Observation(
     val elapsedMs: Long,
     val epochMs: Long,
     val zoneId: ZoneId,
+    /** Only packages seen exclusively in one identified picture-in-picture window. */
+    val pipOnly: Map<String, Int> = emptyMap(),
+    /** Off or behind keyguard with no concurrent call, unsafe UI or forced yield. */
+    val lockOnly: Boolean = false,
 )
 
 internal enum class Trigger { OPENING, CONTINUOUS }
@@ -55,6 +59,8 @@ internal data class EngineUpdate(
  * visibility, sessions, and the current breaker deliberately die with the process.
  */
 internal class EnforcementEngine(initialPauses: Map<String, PauseState> = emptyMap()) {
+    private enum class PipState { ORDINARY, FROZEN, RESUMED }
+
     private data class Session(
         val startedElapsedMs: Long,
         var activeMs: Long,
@@ -62,6 +68,8 @@ internal class EnforcementEngine(initialPauses: Map<String, PauseState> = emptyM
         var wasActivelyVisible: Boolean,
         var absentSinceElapsedMs: Long?,
         var continuousEnabled: Boolean,
+        var pipWindowId: Int?,
+        var pipState: PipState = PipState.ORDINARY,
     )
 
     private data class Reconciliation(
@@ -91,6 +99,9 @@ internal class EnforcementEngine(initialPauses: Map<String, PauseState> = emptyM
      */
     fun takeDecisions(): List<EngineDecision> = decisions.toList().also { decisions.clear() }
 
+    /** The service can skip checking calls while off if nothing can survive the lock. */
+    fun hasPipSession(): Boolean = sessions.values.any { it.pipWindowId != null }
+
     fun update(settings: Settings, observation: Observation): EngineUpdate {
         val reconciliation = reconcile(settings, observation)
         maybeStartBreaker(settings, observation, reconciliation)
@@ -119,6 +130,7 @@ internal class EnforcementEngine(initialPauses: Map<String, PauseState> = emptyM
                 sessions[current.packageName] = Session(
                     startedElapsedMs = observation.elapsedMs,
                     activeMs = 0,
+                    pipWindowId = observation.pipOnly[current.packageName],
                     lastElapsedMs = observation.elapsedMs,
                     wasActivelyVisible = true,
                     absentSinceElapsedMs = null,
@@ -222,11 +234,7 @@ internal class EnforcementEngine(initialPauses: Map<String, PauseState> = emptyM
         suppressedUntilInactive.removeAll { activeNow[it] != true }
         pendingTriggers.keys.removeAll { activeNow[it] != true }
 
-        // A locked or non-interactive phone, and system safety UI, end active-use
-        // sessions. Time in either state must never be reconstructed as app use.
-        if (!observation.interactive || observation.safetyUiVisible) {
-            sessions.clear()
-        }
+        reconcilePipReturn(settings, observation)
 
         val current = breaker
         if (current != null) {
@@ -332,6 +340,51 @@ internal class EnforcementEngine(initialPauses: Map<String, PauseState> = emptyM
         }
 
         return Reconciliation(expiredPauses, activeNow, resumedAfterMs)
+    }
+
+    /**
+     * A lock normally ends the session. Only an already continued PiP window can
+     * return passively. Freeze its clock and require the first unlocked snapshot
+     * to confirm the same window. An intervening safety yield cancels the match.
+     */
+    private fun reconcilePipReturn(settings: Settings, observation: Observation) {
+        if (sessions.isEmpty()) return
+        val blocked = !observation.interactive || observation.safetyUiVisible
+        if (blocked && !observation.lockOnly) {
+            sessions.clear()
+            return
+        }
+        val iterator = sessions.iterator()
+        while (iterator.hasNext()) {
+            val (name, session) = iterator.next()
+            if (blocked) {
+                if (session.pipWindowId == null || session.absentSinceElapsedMs != null) {
+                    iterator.remove()
+                } else {
+                    session.pipState = PipState.FROZEN
+                    session.wasActivelyVisible = false
+                }
+                continue
+            }
+
+            val visible = name in observation.visiblePackages
+            val id = observation.pipOnly[name]
+            when {
+                session.pipState == PipState.ORDINARY -> session.pipWindowId = id
+                !visible -> {
+                    // No match on wake. Subsequent real absences use normal session grace.
+                    if (session.pipState == PipState.FROZEN) iterator.remove()
+                }
+                id == session.pipWindowId -> session.pipState = PipState.RESUMED
+                else -> {
+                    // Expansion or replacement can occur without a package transition.
+                    iterator.remove()
+                    if (breaker?.packageName != name && isEligible(name, settings, observation)) {
+                        pendingTriggers[name] = Trigger.OPENING
+                    }
+                }
+            }
+        }
     }
 
     private fun maybeStartBreaker(

@@ -1,6 +1,7 @@
 package dev.burooj.speedbreaker.observation
 
 import android.Manifest
+import android.app.KeyguardManager
 import android.app.Application
 import android.app.AppOpsManager
 import android.os.Process
@@ -50,6 +51,24 @@ class CallSafetyTest {
         assertNull(engine.update(settings, observation(9_000)).breaker)
         shadowOf(telecom).setIsInCall(false)
         assertNotNull(engine.update(settings, observation(9_250)).breaker)
+    }
+
+    @Test fun keyguardAndScreenOffNeverMaskAnotherSafetyYield() {
+        val packages = setOf("target.app")
+        val keyguard = context.getSystemService(KeyguardManager::class.java)
+        shadowOf(keyguard).setKeyguardLocked(true)
+        for (interactive in listOf(false, true)) {
+            assertEquals(SafetyPolicy.Yield.LOCK, policy.yieldReason(packages, interactive))
+            for (ui in listOf("com.android.settings", "com.android.emergency", "com.android.dialer")) {
+                assertEquals(SafetyPolicy.Yield.SAFETY, policy.yieldReason(packages + ui, interactive))
+            }
+            shadowOf(telecom).setIsInCall(true)
+            assertEquals(SafetyPolicy.Yield.SAFETY, policy.yieldReason(packages, interactive))
+            shadowOf(telecom).setIsInCall(false)
+        }
+        shadowOf(keyguard).setKeyguardLocked(false)
+        assertEquals(SafetyPolicy.Yield.LOCK, policy.yieldReason(packages, interactive = false))
+        assertEquals(SafetyPolicy.Yield.NONE, policy.yieldReason(packages, interactive = true))
     }
 
     @Test fun ordinarySystemUiDoesNotReleaseHardLock() {

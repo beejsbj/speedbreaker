@@ -89,12 +89,21 @@ internal class SafetyPolicy(context: Context) {
         )
     }
 
-    fun safetyUiVisible(visiblePackages: Set<String>): Boolean {
-        if (callSafety.status() != CallSafety.Status.Idle) return true
-        val keyguard = appContext.getSystemService(KeyguardManager::class.java)
-        if (keyguard?.isKeyguardLocked == true) return true
-        return visiblePackages.any { it in immediateYieldPackages }
+    enum class Yield { NONE, LOCK, SAFETY }
+
+    /** Safety overrides a simultaneous lock, including when call status is unavailable. */
+    fun yieldReason(visiblePackages: Set<String>, interactive: Boolean): Yield {
+        if (visiblePackages.any(::isImmediateYieldPackage) || callSafety.status() != CallSafety.Status.Idle) {
+            return Yield.SAFETY
+        }
+        if (!interactive || appContext.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true) {
+            return Yield.LOCK
+        }
+        return Yield.NONE
     }
+
+    fun safetyUiVisible(visiblePackages: Set<String>): Boolean =
+        yieldReason(visiblePackages, interactive = true) != Yield.NONE
 }
 
 /** Aggregate booleans and small integers only; no package name, caller or call content. */
