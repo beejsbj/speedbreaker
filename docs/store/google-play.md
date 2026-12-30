@@ -1,19 +1,23 @@
 # Google Play submission packet
 
-**Prepared source and drafts; not submitted.** Prepared for candidate 1.0.2 /
-version code 6; the current build is 1.0.9 / version code 13. Package
-`dev.burooj.speedbreaker`, minimum API 26, target API 36. Recheck the
+Start with the [recorded Play milestones and remaining checks](status.md#google-play-evidence).
+The last documented closed-test draft was **1.0.9 (code 13)** on November 13,
+2026. Check the actual build and review state in Play Console before reusing
+any listing or declaration.
+
+Package `dev.burooj.speedbreaker`, minimum API 26, target API 36.
+Check the [build configuration](../../app/build.gradle.kts) and
 [target policy](https://support.google.com/googleplay/android-developer/answer/11926878?hl=en)
 at submission. Hosted CI produces an unsigned Play Android App Bundle and APK.
-Account-dependent fields below are deliberately unresolved, not fabricated.
 
 ## Listing
 
 Uploadable English metadata is in `fastlane/metadata/android/en-US/`. It states
 actual behavior, Accessibility use, the eight-second navigation hold, Settings
-escape, Phone permission and call-detection limits. Suggested category:
-**Productivity**. App is free, contains no ads, with no in-app purchases or subscriptions. An external direct-tip route is
-prepared but inactive until destination and policy eligibility are verified. Public URLs:
+escape, Phone permission and call-detection limits. The saved category is
+**Productivity**. The app is free, with no ads, in-app purchases or subscriptions.
+The external direct-tip route stays inactive until the destination and policy
+eligibility are verified.
 
 - Privacy: https://beejsbj.github.io/speedbreaker/privacy.html
 - Website/help: https://beejsbj.github.io/speedbreaker/support.html
@@ -22,9 +26,16 @@ prepared but inactive until destination and policy eligibility are verified. Pub
 The policy/help URLs are deployed and HTTP 200 was verified. Settings (the gear on Home) links to Help
 and the privacy policy; the disclosure page links to the policy before consent. The public developer/support email is
 `burooj.bj+playsupport@gmail.com` (owner decision, October 12, recorded in
-[status.md](status.md)).
-Store graphics are generated from original assets; screenshots and the
-Accessibility video must show this build running, never personal device content.
+[status.md](status.md)). Confirm verification of that address in Play Console
+for [#60](https://github.com/beejsbj/speedbreaker/issues/60). Entering it in
+the listing does not establish verification.
+
+The [saved listing](https://github.com/beejsbj/speedbreaker/issues/61#issuecomment-6860028842)
+used four 1.0.7 screenshots. The [metadata check](../../scripts/check_store_metadata.py)
+can pass without local phone screenshots. Compare the images saved in Console
+with the intended Play build, especially the [disclosure changes](../../CHANGELOG.md).
+Capture any replacements from the running app. Keep personal device content
+out of screenshots and the Accessibility video.
 
 ## App access
 
@@ -80,12 +91,15 @@ is not a substitute for the visible disclosure in the new-install video.
 
 **Video:** show first launch, all disclosure text (scroll visibly), decline and
 reopen, accept, native service grant, target selection, actual breathing/choices,
-and Settings escape/disablement. **This video is a manual deliverable** (#62):
-nothing in this repository records it. Record it on a phone or emulator, review
-it, and attach its URL. The hosted `First-run walk` keeps still screenshots of
-the same steps, which help rehearse it but are not the video. No video URL
-is currently claimed as submitted. The navigation hold remains a substantive
-policy review risk even when device tests pass.
+and Settings escape/disablement. The [1.0.9 declaration record](https://github.com/beejsbj/speedbreaker/issues/62#issuecomment-6862504834)
+supersedes the earlier recordings. Confirm the video matches the candidate
+and demonstrates native Settings access during the hold. The record alone
+does not establish this. The navigation hold remains a policy review risk.
+
+If the candidate includes the [revised call disclosure in #104](https://github.com/beejsbj/speedbreaker/pull/104),
+check the declaration and record the new disclosure before submission.
+Record manually on a phone or emulator, review the recording and update
+the URL. The hosted `First-run walk` supplies still screenshots only.
 
 Policy sources:
 [declaration/disclosure/video](https://support.google.com/googleplay/android-developer/answer/10964491?hl=en),
@@ -95,8 +109,8 @@ Policy sources:
 
 The direct-tip candidate has no payment/analytics SDK, Internet permission or
 backend. The [official Data safety guide](https://support.google.com/googleplay/android-developer/answer/10787469?hl=en)
-excludes data processed only on the device; review the final dependency and
-manifest inventory before saving the actual form.
+excludes data processed only on the device. Compare the saved form with
+the final dependency and manifest inventory before submission.
 
 | Data / field | Draft answer and evidence |
 | --- | --- |
@@ -113,83 +127,55 @@ permissions through transitive dependencies; it has been removed from this
 candidate. Do not reuse its financial-data declarations or claim an enabled
 external tip is approved. See [direct-tip eligibility](play-tips.md).
 
-## Content rating / audience drafts
+## Content rating and audience
 
-Questionnaire facts: no user-generated content, chat, social interaction, ads,
-location sharing, gambling, loot boxes, violence, sexual content, substances or
-medical diagnosis/treatment. The app has no in-app purchase. A future external contribution link must be
-identified honestly in any applicable monetary-purchase question. Google/IARC assigns the final
-rating; do not invent a rating before the completed questionnaire returns it.
+[The saved questionnaire](https://github.com/beejsbj/speedbreaker/issues/61#issuecomment-6860028842)
+records IARC ratings of Everyone / PEGI 3 / 3+, a target age of 18+ and the
+health category “Stress management, relaxation, mental acuity”. The content
+rating and intended audience are different fields. Check the owner's actual
+audience, countries, trader status and health declaration for the candidate.
+Avoid medical, Families or disability-tool claims.
 
-Suggested audience is adults seeking mindful app use. The owner must choose the
-actual intended age groups, countries and any legally required publisher/trader
-status before saving declarations. Do not assert Families compliance or claim
-this is a disability tool. Health/breathing wording makes no medical promises;
-complete any Console health-app declaration according to the actual category.
+Questionnaire facts to verify include no user-generated content, chat, social
+interaction, ads, location sharing, gambling, loot boxes, violence, sexual
+content, substances or medical diagnosis or treatment. The app has no in-app
+purchase. Disclose any future external contribution link in applicable
+monetary-purchase questions.
 
 ## Signing and tracks
 
-Preserve the installed application's release identity. Do not choose a fresh
-Google-generated signing key without checking compatibility: it can break
-updates from the existing GitHub APK. A bundle's JAR upload signature is not its
-installed APK signature, and an AAB does not carry the APK v3 rotation lineage.
+The [November 9 decision](https://github.com/beejsbj/speedbreaker/issues/63#issuecomment-6735852709)
+keeps Google's [Play App Signing](https://support.google.com/googleplay/android-developer/answer/9842756?hl=en)
+key and manual publishing. The [internal release](https://github.com/beejsbj/speedbreaker/issues/63#issuecomment-6745056118)
+registered the separate upload key. The upload key authenticates the bundle.
+Google signs installed APKs with the app signing key. Verify each certificate
+against its own recorded public fingerprint. Keep private keys and passwords
+out of source, CI artifacts and public evidence.
 
-Use [Play App Signing's existing-key route](https://support.google.com/googleplay/android-developer/answer/9842756?hl=en)
-only after checking the Console's actual support for the API 26–27 legacy/API
-28+ release lineage. Existing keys remain on their established signing host.
-Any PEPK export goes encrypted directly to Google through the prescribed flow;
-never publish it, a keystore, or a password in CI/artifacts/source. Upload-key
-choice and configured app-signing certificate must be recorded and compared with
-the public fingerprints before the first distribution. A new app account is not
-proof this compatibility is solved.
+**Switching channels clears local data.** The Play and GitHub APKs have
+different signing identities. Neither can update the other in place.
+Uninstalling clears settings and totals. Use another device to keep them.
+Leave the [GitHub signing lineage](../release.md) unchanged.
 
-### Prepared signing support question
+Use internal testing to check installation, consent, optional Phone permission,
+target selection, safety escapes, local retention and updates within Play.
+Verify any external tip checkout separately before enabling its link.
 
-**Draft, not sent.** The current [official signing guide](https://support.google.com/googleplay/android-developer/answer/9842756?hl=en),
-checked October 11, defaults new apps to Google-generated signing keys. It offers
-an existing-key change before open testing or production. It does not establish
-that Speedbreaker's existing Android 8 / Android 9+ signing split can be imported.
-Resolve that specific compatibility question before distributing a Play APK:
+## Closed testing and production access
 
-> Our Apache-2.0 app has already shipped outside Play as
-> `dev.burooj.speedbreaker`. Its valid public signing lineage uses the original
-> certificate on API 26–27 and the rotated release certificate on API 28+.
-> We are creating its first Play listing and need installed users to update
-> without uninstalling or losing local settings. Which Console enrollment route
-> imports both existing keys and their lineage, preserving those SDK-specific
-> installed signatures? Can Play's device-specific APKs preserve that split
-> beginning at API 28, rather than a later rotation cutoff? If supported, which
-> encrypted key exports and public lineage inputs are required?
-
-Supply the public fingerprints from [release.md](../release.md) and the immutable
-1.0.1 APK link, never private keystores. Record the support case and actual Console
-configuration when available. No key export, upload-key creation or signing
-account mutation has occurred during this preparation.
-
-First use internal testing for installation, consent, Phone permission, target
-selection, safety escapes, local retention and update compatibility. Verify any
-external tip checkout separately before enabling its link. This newly created
-personal account falls under Google's published requirement for **12 opted-in
-testers for 14 continuous days** before applying for production access;
-[official testing rules](https://support.google.com/googleplay/android-developer/answer/14151465?hl=en).
-The actual track setup becomes available after account verification and app
-creation. A CI run or GitHub APK does not start this clock or replace real testers.
-
-## Exact access dependencies
-
-Burooj supplied a Google Play registration-success screenshot on October 11:
-developer account created and registration payment completed. The authenticated
-Mac Chrome Console was then inspected directly. It shows a **personal account**,
-**identity documents uploaded and verification pending**, and contact phone
-verification waiting for identity approval. Its **Create app** control is
-disabled with “Complete account verifications to create new apps.” There is no
-Speedbreaker app draft, uploaded release or submission in this account yet.
-Private account identifiers, contact details and screenshots remain outside
-this public repository. The next Console step is Google's identity decision,
-then the owner's phone verification. Once app creation is enabled, create the
-app, supply the public email and actual legal/audience facts,
-and complete declarations and signing with the account. The separate external
-tip provider needs its own payment/legal setup and verified public destination;
-no Play merchant product catalog or licensing key is required for this build. All technical preparation remains authorized; no new
-blanket approval gate is imposed. Submission/track/live status must come from
-Google Play host evidence and be recorded in [status.md](status.md).
+1. Check whether the closed track is active and confirm the release code,
+   review state and account requirements in Play Console.
+   [#95](https://github.com/beejsbj/speedbreaker/pull/95) explains group
+   access and Play opt-in. Group membership, page visits and internal installs
+   do not establish participation.
+2. [#64](https://github.com/beejsbj/speedbreaker/issues/64#issuecomment-8199504831)
+   distinguishes a recruitment goal of 20+ from the recorded minimum of
+   **12 opted-in testers for 14 continuous days**. Confirm the applicable
+   threshold against [Google's rules](https://support.google.com/googleplay/android-developer/answer/14151465?hl=en)
+   and verify the eligible count and uninterrupted dates in Console.
+3. Summarize feedback, fixes and remaining limitations such as
+   [#94](https://github.com/beejsbj/speedbreaker/issues/94#issuecomment-8199502085)
+   without identifying testers. Keep the owner's production-access application
+   and production submission decisions separate. Record any application,
+   approval and rollout in [status.md](status.md) only with Play evidence.
+   Keep private account details and screenshots out of the repository.

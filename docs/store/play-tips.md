@@ -55,9 +55,9 @@ but the Play action stays hidden until the owner verifies the payment profile,
 currency and legal/payment facts in the provider's UI. No password or private key belongs in
 chat, source, CI or artifacts. The public support email is decided and recorded in
 [status.md](status.md).
-The Google Play account is enrolled and paid. Identity verification is pending;
-app creation is currently disabled. Actual support-case access and submission
-still need the authenticated account's available controls.
+The [Play account and app creation record](status.md#google-play-evidence)
+is separate from the unresolved tip eligibility question. Actual support-case
+access and submission still need the authenticated account's available controls.
 
 ## Prepared policy clarification request
 
