@@ -62,8 +62,8 @@ class WindowObservationReaderTest {
 
     @Test fun entirelyEmptyReadsHoldTheWholeSnapshotForAtMost750ms() {
         val visible = read(100, window(7, "video", pip = true), window(8, "other"))
-        assertEquals(visible, read(200, window(7, null)))
-        assertEquals(visible, read(850))
+        assertEquals(visible.copy(cached = true), read(200, window(8, null)))
+        assertEquals(visible.copy(cached = true), read(850))
         assertEquals(empty, read(851))
     }
 

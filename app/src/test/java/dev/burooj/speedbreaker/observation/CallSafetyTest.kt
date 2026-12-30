@@ -71,6 +71,25 @@ class CallSafetyTest {
         assertEquals(SafetyPolicy.Yield.NONE, policy.yieldReason(packages, interactive = true))
     }
 
+    @Test fun safetyEventWithUnreadableRootsEndsFrozenPipWithoutAnOverlay() {
+        for (ui in listOf("com.android.settings", "com.android.emergency", "com.android.dialer")) {
+            val engine = EnforcementEngine()
+            val pip = observation(0).copy(pipOnly = mapOf("target.app" to 7))
+            engine.update(settings, pip)
+            assertNull(engine.choose(Choice.Continue, settings, pip.copy(elapsedMs = 12_000)).breaker)
+            val off = pip.copy(
+                visiblePackages = emptySet(), pipOnly = emptyMap(), interactive = false,
+                safetyUiVisible = true, lockOnly = true, elapsedMs = 13_000,
+            )
+            assertNull(engine.update(settings, off).breaker)
+            val forced = policy.shouldForceYield(ui, overlayShowing = false, hasPipSession = engine.hasPipSession())
+            val reason = policy.yieldReason(off.visiblePackages, off.interactive, forced)
+            assertEquals(SafetyPolicy.Yield.SAFETY, reason)
+            engine.update(settings, off.copy(elapsedMs = 13_250, lockOnly = reason == SafetyPolicy.Yield.LOCK))
+            assertNotNull(engine.update(settings, pip.copy(elapsedMs = 14_000)).breaker)
+        }
+    }
+
     @Test fun ordinarySystemUiDoesNotReleaseHardLock() {
         val engine = EnforcementEngine()
         engine.update(settings, observation(0))

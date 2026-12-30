@@ -2,7 +2,9 @@ package dev.burooj.speedbreaker.enforcement
 
 import dev.burooj.speedbreaker.model.AppPolicy
 import dev.burooj.speedbreaker.model.Settings
+import dev.burooj.speedbreaker.model.TimeWindow
 import dev.burooj.speedbreaker.model.WeeklySchedule
+import java.time.Instant
 import java.time.ZoneOffset
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -124,6 +126,36 @@ class PipUnlockTest {
         assertNull(engine.tick(locked(14_000)))
         assertNull(engine.tick(away(15_000).copy(visiblePackages = emptySet())))
         assertEquals(Trigger.OPENING, engine.tick(pip(16_000)))
+    }
+
+    @Test
+    fun `held windows keep ordinary grace but cannot prove the last frame before a lock`() {
+        for (engine in listOf(continuedInPip(), passivelyResumed())) {
+            assertNull(engine.tick(pip(15_250).copy(windowsCached = true)))
+            assertNull(engine.tick(locked(16_000)))
+            assertEquals(Trigger.OPENING, engine.tick(pip(17_000)))
+        }
+        val engine = continuedInPip()
+        assertNull(engine.tick(locked(14_000)))
+        assertEquals(Trigger.OPENING, engine.tick(pip(15_000).copy(windowsCached = true)))
+    }
+
+    @Test
+    fun `sleeping through an inactive minute ends the session even without a ticker callback`() {
+        val start = Instant.parse("2026-12-28T23:59:30Z").toEpochMilli()
+        for (firstMinute in listOf(0, 1)) {
+            val schedule = WeeklySchedule((1..7).associateWith { TimeWindow(firstMinute, 1440) })
+            val scheduled = settings.copy(schedule = schedule)
+            val engine = EnforcementEngine()
+            fun at(ms: Long) = pip(ms).copy(epochMs = start + ms)
+            engine.update(scheduled, at(0))
+            engine.choose(Choice.Continue, scheduled, at(12_000))
+            assertNull(engine.update(scheduled, at(19_000)).breaker)
+            assertNull(engine.update(scheduled, locked(20_000).copy(epochMs = start + 20_000)).breaker)
+            val wake = engine.update(scheduled, at(100_000))
+            if (firstMinute == 0) assertNull(wake.breaker)
+            else assertEquals(Trigger.OPENING, wake.breaker?.trigger)
+        }
     }
 
     private fun continuedInPip() = EnforcementEngine().also { engine ->

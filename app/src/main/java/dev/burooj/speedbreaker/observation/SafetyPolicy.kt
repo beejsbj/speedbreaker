@@ -73,6 +73,10 @@ internal class SafetyPolicy(context: Context) {
     fun isImmediateYieldPackage(packageName: String?): Boolean =
         packageName != null && packageName in immediateYieldPackages
 
+    /** An event may precede readable roots, even with a PiP session behind keyguard. */
+    fun shouldForceYield(packageName: String?, overlayShowing: Boolean, hasPipSession: Boolean): Boolean =
+        (overlayShowing || hasPipSession) && isImmediateYieldPackage(packageName)
+
     /** Why safety may be holding breaths back, for the diagnostic log only. */
     fun safetyDetail(visiblePackages: Set<String>): SafetyDetail {
         val call = callSafety.detail()
@@ -92,8 +96,14 @@ internal class SafetyPolicy(context: Context) {
     enum class Yield { NONE, LOCK, SAFETY }
 
     /** Safety overrides a simultaneous lock, including when call status is unavailable. */
-    fun yieldReason(visiblePackages: Set<String>, interactive: Boolean): Yield {
-        if (visiblePackages.any(::isImmediateYieldPackage) || callSafety.status() != CallSafety.Status.Idle) {
+    fun yieldReason(
+        visiblePackages: Set<String>,
+        interactive: Boolean,
+        forceSafetyYield: Boolean = false,
+    ): Yield {
+        if (forceSafetyYield || visiblePackages.any(::isImmediateYieldPackage) ||
+            callSafety.status() != CallSafety.Status.Idle
+        ) {
             return Yield.SAFETY
         }
         if (!interactive || appContext.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true) {

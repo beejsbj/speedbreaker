@@ -181,7 +181,9 @@ internal class SpeedbreakerService : AccessibilityService() {
         ) {
             latchNavigation(if (packageName == "com.android.systemui") "systemui-app-window" else "launcher")
         }
-        val forceSafetyYield = overlay.isShowing && safetyPolicy.isImmediateYieldPackage(packageName)
+        val forceSafetyYield = safetyPolicy.shouldForceYield(
+            packageName, overlay.isShowing, engine?.hasPipSession() == true,
+        )
         reconcile(forceSafetyYield = forceSafetyYield)
     }
 
@@ -471,19 +473,22 @@ internal class SpeedbreakerService : AccessibilityService() {
         }
         val power = getSystemService(PowerManager::class.java)
         val interactive = power?.isInteractive == true
-        val reason = when {
-            forceSafetyYield -> SafetyPolicy.Yield.SAFETY
-            !interactive && engine?.hasPipSession() != true -> SafetyPolicy.Yield.LOCK
-            else -> safetyPolicy.yieldReason(visiblePackages, interactive)
+        val reason = if (!interactive && !forceSafetyYield && engine?.hasPipSession() != true) {
+            SafetyPolicy.Yield.LOCK
+        } else {
+            safetyPolicy.yieldReason(visiblePackages, interactive, forceSafetyYield)
         }
         // Never mistake cached windows from before unlock for a fresh PiP match.
-        if (reason == SafetyPolicy.Yield.LOCK) windowReader.clearWindowCache()
+        if (reason == SafetyPolicy.Yield.LOCK && engine?.hasPipSession() == true) {
+            windowReader.clearWindowCache()
+        }
         return Observation(
             visiblePackages = visiblePackages,
             interactive = interactive,
             safetyUiVisible = reason != SafetyPolicy.Yield.NONE,
             lockOnly = reason == SafetyPolicy.Yield.LOCK,
             pipOnly = windows.pipOnly,
+            windowsCached = windows.cached,
             navigationAway = navigationAway || navigationAwayLatched,
             userBack = userBack,
             elapsedMs = elapsedMs,

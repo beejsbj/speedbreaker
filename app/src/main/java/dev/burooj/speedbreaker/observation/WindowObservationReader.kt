@@ -42,7 +42,11 @@ internal fun shouldRecordWindowTypes(eventType: Int, windowChanges: Int, sdkInt:
 }
 
 /** A package has a PiP identity only when its sole application window is unambiguous. */
-internal data class VisibleWindows(val packages: Set<String>, val pipOnly: Map<String, Int>)
+internal data class VisibleWindows(
+    val packages: Set<String>,
+    val pipOnly: Map<String, Int>,
+    val cached: Boolean = false,
+)
 
 /** Reads every sighted-user-interactive application window, including PiP and split screen. */
 internal class WindowObservationReader(
@@ -97,8 +101,10 @@ internal class WindowObservationReader(
 
         // Window roots can be unavailable for a frame during transitions. A short hold avoids
         // treating the target's keyboard or transient window as an app departure.
-        return if (nowElapsedMs - lastNonEmptyElapsedMs in 0..EMPTY_WINDOW_GRACE_MS) {
-            lastNonEmpty
+        return if (lastNonEmpty.packages.isNotEmpty() &&
+            nowElapsedMs - lastNonEmptyElapsedMs in 0..EMPTY_WINDOW_GRACE_MS
+        ) {
+            lastNonEmpty.copy(cached = true)
         } else {
             EMPTY_WINDOWS
         }

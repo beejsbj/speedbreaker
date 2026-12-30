@@ -5,6 +5,7 @@ import dev.burooj.speedbreaker.model.Settings
 import dev.burooj.speedbreaker.model.WeeklySchedule
 import dev.burooj.speedbreaker.model.effectiveRedirects
 import dev.burooj.speedbreaker.model.isActiveAt
+import dev.burooj.speedbreaker.model.isContinuouslyActive
 import java.time.Instant
 import java.time.ZoneId
 
@@ -22,6 +23,8 @@ internal data class Observation(
     val pipOnly: Map<String, Int> = emptyMap(),
     /** Off or behind keyguard with no concurrent call, unsafe UI or forced yield. */
     val lockOnly: Boolean = false,
+    /** A transition hold can maintain visibility, but cannot prove a lock boundary. */
+    val windowsCached: Boolean = false,
 )
 
 internal enum class Trigger { OPENING, CONTINUOUS }
@@ -61,6 +64,23 @@ internal data class EngineUpdate(
 internal class EnforcementEngine(initialPauses: Map<String, PauseState> = emptyMap()) {
     private enum class PipState { ORDINARY, FROZEN, RESUMED }
 
+    private data class PipWindow(
+        val id: Int,
+        val cached: Boolean,
+        val epochMs: Long,
+        val zoneId: ZoneId,
+        val schedule: WeeklySchedule?,
+    ) {
+        fun canResumeAs(next: PipWindow?): Boolean {
+            if (cached || next == null || next.cached || next.id != id || next.schedule != schedule) return false
+            // Android's uptime-based ticker can miss a whole inactive interval in deep sleep.
+            return schedule == null || schedule.isContinuouslyActive(
+                Instant.ofEpochMilli(epochMs).atZone(zoneId),
+                Instant.ofEpochMilli(next.epochMs).atZone(next.zoneId),
+            )
+        }
+    }
+
     private data class Session(
         val startedElapsedMs: Long,
         var activeMs: Long,
@@ -68,7 +88,7 @@ internal class EnforcementEngine(initialPauses: Map<String, PauseState> = emptyM
         var wasActivelyVisible: Boolean,
         var absentSinceElapsedMs: Long?,
         var continuousEnabled: Boolean,
-        var pipWindowId: Int?,
+        var pipWindow: PipWindow?,
         var pipState: PipState = PipState.ORDINARY,
     )
 
@@ -100,7 +120,7 @@ internal class EnforcementEngine(initialPauses: Map<String, PauseState> = emptyM
     fun takeDecisions(): List<EngineDecision> = decisions.toList().also { decisions.clear() }
 
     /** The service can skip checking calls while off if nothing can survive the lock. */
-    fun hasPipSession(): Boolean = sessions.values.any { it.pipWindowId != null }
+    fun hasPipSession(): Boolean = sessions.values.any { it.pipWindow != null }
 
     fun update(settings: Settings, observation: Observation): EngineUpdate {
         val reconciliation = reconcile(settings, observation)
@@ -130,7 +150,7 @@ internal class EnforcementEngine(initialPauses: Map<String, PauseState> = emptyM
                 sessions[current.packageName] = Session(
                     startedElapsedMs = observation.elapsedMs,
                     activeMs = 0,
-                    pipWindowId = observation.pipOnly[current.packageName],
+                    pipWindow = pipWindow(current.packageName, settings, observation),
                     lastElapsedMs = observation.elapsedMs,
                     wasActivelyVisible = true,
                     absentSinceElapsedMs = null,
@@ -342,6 +362,11 @@ internal class EnforcementEngine(initialPauses: Map<String, PauseState> = emptyM
         return Reconciliation(expiredPauses, activeNow, resumedAfterMs)
     }
 
+    private fun pipWindow(name: String, settings: Settings, observation: Observation): PipWindow? =
+        observation.pipOnly[name]?.let { id ->
+            PipWindow(id, observation.windowsCached, observation.epochMs, observation.zoneId, effectiveSchedule(name, settings))
+        }
+
     /**
      * A lock normally ends the session. Only an already continued PiP window can
      * return passively. Freeze its clock and require the first unlocked snapshot
@@ -358,7 +383,7 @@ internal class EnforcementEngine(initialPauses: Map<String, PauseState> = emptyM
         while (iterator.hasNext()) {
             val (name, session) = iterator.next()
             if (blocked) {
-                if (session.pipWindowId == null || session.absentSinceElapsedMs != null) {
+                if (session.pipWindow?.cached != false || session.absentSinceElapsedMs != null) {
                     iterator.remove()
                 } else {
                     session.pipState = PipState.FROZEN
@@ -368,15 +393,24 @@ internal class EnforcementEngine(initialPauses: Map<String, PauseState> = emptyM
             }
 
             val visible = name in observation.visiblePackages
-            val id = observation.pipOnly[name]
-            when {
-                session.pipState == PipState.ORDINARY -> session.pipWindowId = id
-                !visible -> {
-                    // No match on wake. Subsequent real absences use normal session grace.
-                    if (session.pipState == PipState.FROZEN) iterator.remove()
+            val next = pipWindow(name, settings, observation)
+            when (session.pipState) {
+                PipState.ORDINARY -> session.pipWindow = next
+                PipState.FROZEN -> {
+                    // Activity was cleared on lock, so a failed match opens normally.
+                    if (visible && session.pipWindow?.canResumeAs(next) == true) {
+                        session.pipState = PipState.RESUMED
+                        session.pipWindow = next
+                    } else {
+                        iterator.remove()
+                    }
                 }
-                id == session.pipWindowId -> session.pipState = PipState.RESUMED
-                else -> {
+                PipState.RESUMED -> {
+                    if (!visible) continue // Ordinary absence grace still applies.
+                    if (next != null && next.id == session.pipWindow?.id) {
+                        session.pipWindow = next
+                        continue
+                    }
                     // Expansion or replacement can occur without a package transition.
                     iterator.remove()
                     if (breaker?.packageName != name && isEligible(name, settings, observation)) {
