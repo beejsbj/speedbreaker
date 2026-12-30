@@ -168,8 +168,9 @@ private fun ColumnScope.DisclosurePage(onAccept: () -> Unit, onDecline: () -> Un
         DisclosureItem(
             icon = Glyphs.Clock,
             title = "The first eight seconds are held",
-            body = "Back, Home, Recents and the notification shade won’t close a breath. A call, " +
-                "the lock screen or Android Settings ends it at once.",
+            body = "Back, Home, Recents and the notification shade won’t close a breath. Detected calls, " +
+                "the lock screen and Android Settings end it at once. Without the optional Phone permission, " +
+                "a call with no ringtone (silent, vibrate or Do Not Disturb) can stay hidden behind a breath.",
         )
         DisclosureItem(
             icon = Glyphs.Shield,

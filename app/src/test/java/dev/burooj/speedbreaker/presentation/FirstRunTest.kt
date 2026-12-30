@@ -1,16 +1,22 @@
 package dev.burooj.speedbreaker.presentation
 
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.unit.Density
 import dev.burooj.speedbreaker.model.AppPolicy
 import dev.burooj.speedbreaker.model.BreathStats
 import dev.burooj.speedbreaker.model.Settings
 import dev.burooj.speedbreaker.presentation.theme.SpeedbreakerTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -26,25 +32,70 @@ class FirstRunTest {
     @get:Rule val compose = createComposeRule()
 
     @Test
-    fun consentIsOnlyOfferedAfterTheDisclosureIsShown() {
+    fun consentIsOnlyOfferedAfterTheDisclosureIsShown() = checkDisclosure(fontScale = 1f)
+
+    @Test
+    fun disclosureWithLargeText() = checkDisclosure(fontScale = 1.6f)
+
+    @Test
+    @Config(qualifiers = "w915dp-h412dp-land-xxhdpi")
+    fun disclosureInLandscape() = checkDisclosure(fontScale = 1f)
+
+    @Test
+    @Config(qualifiers = "w915dp-h412dp-land-xxhdpi")
+    fun disclosureWithLargeTextInLandscape() = checkDisclosure(fontScale = 1.6f)
+
+    private fun checkDisclosure(fontScale: Float) {
         var accepted = 0
         var declined = 0
+        var privacyOpened = 0
         compose.setContent {
-            SpeedbreakerTheme { WelcomeScreen(onDecline = { declined++ }, onAccept = { accepted++ }) }
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale)) {
+                SpeedbreakerTheme {
+                    WelcomeScreen(
+                        onDecline = { declined++ },
+                        onPrivacy = { privacyOpened++ },
+                        onAccept = { accepted++ },
+                    )
+                }
+            }
         }
         compose.onNodeWithText("Make the next tap intentional.").assertIsDisplayed()
-        compose.onNodeWithText("I understand — continue").assertDoesNotExist()
-        compose.onNodeWithText("Not now — close").assertDoesNotExist()
+        val accept = compose.onNodeWithText("I understand — continue")
+        val decline = compose.onNodeWithText("Not now — close")
+        accept.assertDoesNotExist()
+        decline.assertDoesNotExist()
 
         compose.onNodeWithText("Continue").performScrollTo().performClick()
         compose.onNodeWithText("Before you turn it on").assertIsDisplayed()
-        compose.onNodeWithText("It sees which app is open").assertIsDisplayed()
+        val warning = compose.onNode(
+            hasText("Detected calls", substring = true) and
+                hasText("Without the optional Phone permission", substring = true) and
+                hasText("silent, vibrate or Do Not Disturb", substring = true) and
+                hasText("can stay hidden behind a breath", substring = true),
+        )
+        val privacy = compose.onNodeWithText("Privacy policy")
+        val readingOrder = listOf(
+            compose.onNodeWithText("It sees which app is open"),
+            compose.onNodeWithText("The first eight seconds are held"),
+            warning,
+            compose.onNodeWithText("It keeps a few totals"),
+            accept, decline, privacy,
+        )
+        // Compare positions at one scroll offset, including content below the fold.
+        readingOrder.map { it.getUnclippedBoundsInRoot() }.zipWithNext().forEach { (above, below) ->
+            assertTrue("Disclosure out of order or overlapping: $above, $below", above.bottom <= below.top)
+        }
+        readingOrder.forEach { it.performScrollTo().assertIsDisplayed() }
+        privacy.performClick()
+        assertEquals(1, privacyOpened)
         assertEquals(0, accepted)
+        assertEquals(0, declined)
 
-        compose.onNodeWithText("Not now — close").performScrollTo().performClick()
+        decline.performScrollTo().performClick()
         assertEquals(1, declined)
         assertEquals(0, accepted)
-        compose.onNodeWithText("I understand — continue").performScrollTo().performClick()
+        accept.performScrollTo().performClick()
         assertEquals(1, accepted)
     }
 
