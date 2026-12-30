@@ -9,8 +9,10 @@ import dev.burooj.speedbreaker.model.AppPolicy
 import dev.burooj.speedbreaker.model.BreathChoices
 import dev.burooj.speedbreaker.model.BreathStats
 import dev.burooj.speedbreaker.model.Settings
+import dev.burooj.speedbreaker.model.WeeklySchedule
 import dev.burooj.speedbreaker.model.localDayKey
 import dev.burooj.speedbreaker.presentation.theme.SpeedbreakerTheme
+import java.time.LocalDateTime
 import java.time.ZoneId
 import java.util.Locale
 import org.junit.After
@@ -149,6 +151,36 @@ class BreathStatsScreensTest {
     }
 
     @Test
+    fun emptyWeekSaysNoActiveDaysAndExplainsHowToStart() {
+        showHome(
+            settings = settings.copy(schedule = WeeklySchedule()),
+            stats = BreathStats(),
+            choices = BreathChoices(),
+            notificationsAllowed = false,
+        )
+        compose.onNodeWithText("No active days").assertExists()
+        compose.onNodeWithContentDescription("No active days").assertExists()
+        compose.onNodeWithText("Choose at least one day in Schedule for breaths to begin.").assertExists()
+        compose.onNodeWithText("Open target.one and your first one begins.").assertDoesNotExist()
+        compose.onNodeWithText("Pause 15 min needs notifications", substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun beforeHoursTheFirstBreathWaitsForTheNextStart() {
+        val mondayMorning = LocalDateTime.of(2026, 10, 19, 6, 30).atZone(ZoneId.systemDefault())
+        showHome(
+            settings = settings.copy(schedule = startingSchedule()),
+            stats = BreathStats(),
+            choices = BreathChoices(),
+            nowEpochMs = mondayMorning.toInstant().toEpochMilli(),
+        )
+        compose.onNodeWithText("Resting until ", substring = true).assertExists()
+        compose.onNodeWithContentDescription("resting until ", substring = true).assertExists()
+        compose.onNodeWithText("target.one’s active hours start at ", substring = true).assertExists()
+        compose.onNodeWithText("Open target.one and your first one begins.").assertDoesNotExist()
+    }
+
+    @Test
     fun blockedNotificationsAreAQuietLineUnderTheFigures() {
         showHome(notificationsAllowed = false)
         compose.onNodeWithText("Pause 15 min needs notifications. Allow them in Settings.").assertExists()
@@ -192,6 +224,8 @@ class BreathStatsScreensTest {
     }
 
     private fun showHome(
+        settings: Settings = this.settings,
+        nowEpochMs: Long = now,
         stats: BreathStats = this.stats,
         choices: BreathChoices = this.choices,
         notificationsAllowed: Boolean = true,
@@ -209,7 +243,7 @@ class BreathStatsScreensTest {
                 onChooseApps = {},
                 onSettings = {},
                 onApp = {},
-                nowEpochMs = now,
+                nowEpochMs = nowEpochMs,
                 stats = stats,
                 choices = choices,
                 onStats = onStats,

@@ -18,6 +18,9 @@ git clone https://github.com/beejsbj/speedbreaker.git
 cd speedbreaker
 ```
 
+For [local release signing](release.md#signing-locally), also install Android SDK
+Build Tools **35.0.0** alongside **36.0.0**. Debug builds and tests use 36.0.0.
+
 Set `ANDROID_SDK_ROOT` to your local Android SDK directory, or let Android Studio
 write `sdk.dir` into an untracked `local.properties`. Select JDK 17 as the Gradle
 JDK when using Android Studio. SDK paths vary by machine; do not commit yours.

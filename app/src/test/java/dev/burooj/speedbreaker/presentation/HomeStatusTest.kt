@@ -4,6 +4,7 @@ import dev.burooj.speedbreaker.model.AppPolicy
 import dev.burooj.speedbreaker.model.Settings
 import dev.burooj.speedbreaker.model.TimeWindow
 import dev.burooj.speedbreaker.model.WeeklySchedule
+import dev.burooj.speedbreaker.model.nextStartAfter
 import java.time.LocalDateTime
 import java.time.ZoneId
 import org.junit.Assert.assertEquals
@@ -32,81 +33,157 @@ class HomeStatusTest {
     private fun settings(vararg policies: AppPolicy, schedule: WeeklySchedule? = weekdays9to5) =
         Settings(apps = policies.mapIndexed { i, p -> "app.$i" to p }.toMap(), schedule = schedule)
 
-    private fun resting(settings: Settings, now: Long, use24Hour: Boolean = false) =
-        restingUntil(settings, now, zone, use24Hour)
+    private fun status(settings: Settings, now: Long, use24Hour: Boolean = false) =
+        homeSchedule(settings, now, zone, use24Hour) { it }
 
     @Test
     fun restsUntilTodaysStartBeforeHours() {
-        assertEquals("9 AM", resting(settings(AppPolicy()), at(19, 6, 30)))
+        val resting = status(settings(AppPolicy()), at(19, 6, 30))
+        assertEquals("Resting until 9 AM", resting.pillText)
+        assertEquals("Speedbreaker is on, resting until 9 AM", resting.description)
+        assertEquals("app.0’s active hours start at 9 AM. Open it then for your first breath.", resting.firstBreath)
     }
 
     @Test
     fun restsUntilNamedDayAfterHoursEnd() {
-        assertEquals("Tue 9 AM", resting(settings(AppPolicy()), at(19, 17)))
-        assertEquals("Mon 9 AM", resting(settings(AppPolicy()), at(23, 18)))
+        val afterHours = status(settings(AppPolicy()), at(19, 17))
+        assertEquals("Resting until Tue 9 AM", afterHours.pillText)
+        assertEquals("app.0’s active hours start Tue at 9 AM. Open it then for your first breath.", afterHours.firstBreath)
+        assertEquals("Resting until Mon 9 AM", status(settings(AppPolicy()), at(23, 18)).pillText)
     }
 
     @Test
     fun usesTheUsersClockFormat() {
-        assertEquals("09:00", resting(settings(AppPolicy()), at(19, 6), use24Hour = true))
+        assertEquals("Resting until 09:00", status(settings(AppPolicy()), at(19, 6), use24Hour = true).pillText)
     }
 
     @Test
-    fun isNullWhileAnyAppIsActive() {
-        val custom = AppPolicy(schedule = WeeklySchedule((1..7).associateWith { TimeWindow(0, 1440) }))
-        assertNull(resting(settings(AppPolicy()), at(19, 10)))
-        assertNull(resting(settings(AppPolicy(), custom), at(19, 6)))
+    fun onlyAppsInsideTheirHoursCountAndTheInvitationNamesOneThatIsActive() {
+        val empty = AppPolicy(schedule = WeeklySchedule())
+        val always = AppPolicy(schedule = allDaySchedule())
+        val mixed = settings(empty, AppPolicy(), always)
+        val early = status(mixed, at(19, 6))
+        assertEquals("Active · 1 app", early.pillText)
+        assertEquals("Speedbreaker is active on 1 app", early.description)
+        assertEquals("Open app.2 and your first one begins.", early.firstBreath)
+        val atStart = status(mixed, at(19, 9))
+        assertEquals("Active · 2 apps", atStart.pillText)
+        assertEquals("Open app.1 and your first one begins.", atStart.firstBreath)
     }
 
     @Test
-    fun isNullForAlwaysOnAndForNoApps() {
-        assertNull(resting(settings(AppPolicy(), schedule = null), at(19, 6)))
-        assertNull(resting(settings(schedule = weekdays9to5), at(19, 6)))
+    fun allAppsActiveWithoutASchedule() {
+        val active = status(settings(AppPolicy(), AppPolicy(), AppPolicy(), schedule = null), at(19, 6))
+        assertEquals("Active · 3 apps", active.pillText)
+        assertEquals("Speedbreaker is active on 3 apps", active.description)
+        assertEquals("Open a chosen app and your first one begins.", active.firstBreath)
     }
 
     @Test
-    fun picksTheSoonestStartAcrossApps() {
-        val evenings = AppPolicy(schedule = WeeklySchedule((1..7).associateWith { TimeWindow(18 * 60, 23 * 60) }))
-        assertEquals("9 AM", resting(settings(AppPolicy(), evenings), at(19, 6)))
-        // After 5 PM the evening-only app is the sooner start, and it is the same day.
-        val sevenToTen = AppPolicy(schedule = WeeklySchedule((1..7).associateWith { TimeWindow(19 * 60, 22 * 60) }))
-        assertEquals("7 PM", resting(settings(AppPolicy(), sevenToTen), at(19, 17, 30)))
+    fun picksTheSoonestStartAcrossAppsAndIgnoresEmptyOverrides() {
+        val empty = AppPolicy(schedule = WeeklySchedule())
+        val evenings = AppPolicy(schedule = WeeklySchedule((1..7).associateWith { TimeWindow(19 * 60, 22 * 60) }))
+        val mixed = settings(empty, AppPolicy(), evenings)
+        assertEquals("Resting until 9 AM", status(mixed, at(19, 6)).pillText)
+        val next = status(mixed, at(19, 17, 30))
+        assertEquals("Resting until 7 PM", next.pillText)
+        assertEquals("app.2’s active hours start at 7 PM. Open it then for your first breath.", next.firstBreath)
     }
 
     @Test
     fun anOvernightWindowStillCountsAsActiveAfterMidnight() {
         val overnight = AppPolicy(schedule = WeeklySchedule(mapOf(1 to TimeWindow(22 * 60, 6 * 60))))
         // Tuesday 01:00 is inside Monday's 22:00-06:00 window.
-        assertNull(resting(settings(overnight), at(20, 1)))
-        assertEquals("Mon 10 PM", resting(settings(overnight), at(20, 7)))
+        assertEquals("Active · 1 app", status(settings(overnight), at(20, 1)).pillText)
+        assertEquals("Resting until Mon 10 PM", status(settings(overnight), at(20, 7)).pillText)
     }
 
     @Test
-    fun isNullWhenNoScheduleEverStarts() {
-        assertNull(resting(settings(AppPolicy(), schedule = WeeklySchedule()), at(19, 6)))
+    fun aStartInTheSpringGapUsesTheFirstActiveInstant() {
+        // Toronto jumps from 01:59 to 03:00 on Sunday, March 8.
+        val before = LocalDateTime.of(2026, 3, 8, 1, 59).atZone(zone)
+        val hours = WeeklySchedule(mapOf(7 to TimeWindow(150, 195))) // 02:30–03:15
+        val target = settings(AppPolicy(), schedule = hours)
+        val resting = status(target, before.toInstant().toEpochMilli(), use24Hour = true)
+        assertEquals("Resting until 03:00", resting.pillText)
+        assertEquals("app.0’s active hours start at 03:00. Open it then for your first breath.", resting.firstBreath)
+        assertEquals("Active · 1 app", status(target, before.plusMinutes(1).toInstant().toEpochMilli()).pillText)
     }
 
     @Test
-    fun thePillSaysActiveWithTheAppCountOrWhenItRestsUntil() {
-        assertEquals("Active · 3 apps", statusPillText(3, null))
-        assertEquals("Active · 1 app", statusPillText(1, null))
-        assertEquals("Resting until 9 AM", statusPillText(3, "9 AM"))
+    fun aWindowSkippedEntirelyByTheSpringGapCanNextStartTwoWeeksOut() {
+        val afterLastWindow = LocalDateTime.of(2026, 3, 1, 4, 0).atZone(zone)
+        val hours = WeeklySchedule(mapOf(7 to TimeWindow(150, 180))) // 02:30–03:00, end exclusive
+        val followingSunday = LocalDateTime.of(2026, 3, 15, 2, 30).atZone(zone)
+        assertEquals(followingSunday, hours.nextStartAfter(afterLastWindow))
+        val home = status(settings(AppPolicy(), schedule = hours), afterLastWindow.toInstant().toEpochMilli(), true)
+        assertEquals("Resting until Sun 15 Mar 02:30", home.pillText)
+        assertEquals("Speedbreaker is on, resting until Sun 15 Mar 02:30", home.description)
+        assertEquals("app.0’s active hours start Sun 15 Mar at 02:30. Open it then for your first breath.", home.firstBreath)
     }
 
     @Test
-    fun thePillIsDescribedInWords() {
-        assertEquals("Speedbreaker is active on 3 apps", statusPillDescription(3, null))
-        assertEquals("Speedbreaker is on, resting until 9 AM", statusPillDescription(1, "9 AM"))
+    fun repeatedHourCanStillProvideTheEarliestStart() {
+        val second = LocalDateTime.of(2026, 11, 1, 1, 15).atZone(zone).withLaterOffsetAtOverlap()
+        val repeated = WeeklySchedule(mapOf(7 to TimeWindow(90, 120)))
+        val later = WeeklySchedule(mapOf(7 to TimeWindow(150, 180)))
+        val targets = settings(AppPolicy(schedule = later), AppPolicy(schedule = repeated))
+        assertEquals(second.plusMinutes(15), repeated.nextStartAfter(second))
+        val first = second.withEarlierOffsetAtOverlap()
+        val upcoming = status(targets, first.toInstant().toEpochMilli(), use24Hour = true)
+        assertEquals("Resting until 01:30 before the clocks go back", upcoming.pillText)
+        val beforeRollback = first.plusMinutes(35)
+        val short = WeeklySchedule(mapOf(7 to TimeWindow(90, 105)))
+        val before = status(settings(AppPolicy(schedule = short)), beforeRollback.toInstant().toEpochMilli(), true)
+        assertEquals("Resting until 01:30 after the clocks go back", before.pillText)
+        assertEquals("Speedbreaker is on, resting until 01:30 after the clocks go back", before.description)
+        assertEquals(
+            "app.0’s active hours start at 01:30 after the clocks go back. Open it then for your first breath.",
+            before.firstBreath,
+        )
+        val resting = status(targets, second.toInstant().toEpochMilli(), use24Hour = true)
+        assertEquals("app.1’s active hours start at 01:30. Open it then for your first breath.", resting.firstBreath)
+    }
+
+    @Test
+    fun rollingBackIntoAWindowReopensItAtTheTransition() {
+        val before = LocalDateTime.of(2026, 11, 1, 1, 59).atZone(zone).withEarlierOffsetAtOverlap()
+        val hours = WeeklySchedule(mapOf(7 to TimeWindow(30, 75)))
+        assertEquals(before.plusMinutes(1), hours.nextStartAfter(before))
+    }
+
+    @Test
+    fun emptyOverridesPointToTheAppsOwnSchedule() {
+        val empty = AppPolicy(schedule = WeeklySchedule())
+        val custom = status(settings(empty, empty), at(19, 10))
+        assertEquals("No active days", custom.pillText)
+        assertEquals("No active days", custom.description)
+        assertEquals("In a chosen app’s Schedule, add a day or select Default.", custom.firstBreath)
+        assertEquals(custom.firstBreath, status(settings(empty, schedule = null), at(19, 10)).firstBreath)
+
+        // Selecting Default alone cannot help when the default is also empty.
+        val bothEmpty = status(settings(empty, schedule = WeeklySchedule()), at(19, 10))
+        assertEquals("In a chosen app’s Schedule, add a day for breaths to begin.", bothEmpty.firstBreath)
+    }
+
+    @Test
+    fun aChosenAppThatInheritsAnEmptyWeekCanUseTheDefaultSchedule() {
+        val mixed = settings(AppPolicy(schedule = WeeklySchedule()), AppPolicy(), schedule = WeeklySchedule())
+        val inactive = status(mixed, at(19, 6))
+        assertEquals("No active days", inactive.pillText)
+        assertEquals("Choose at least one day in Schedule for breaths to begin.", inactive.firstBreath)
+        assertNull(pauseNote(inactive, notificationsAllowed = false))
     }
 
     @Test
     fun blockedNotificationsAreAQuietLineAndWaitWhileResting() {
-        assertNull(pauseNote(null, notificationsAllowed = true))
+        val active = status(settings(AppPolicy()), at(19, 10))
+        assertNull(pauseNote(active, notificationsAllowed = true))
         assertEquals(
             "Pause 15 min needs notifications. Allow them in Settings.",
-            pauseNote(null, notificationsAllowed = false),
+            pauseNote(active, notificationsAllowed = false),
         )
-        assertNull(pauseNote("9 AM", notificationsAllowed = false))
+        assertNull(pauseNote(status(settings(AppPolicy()), at(19, 6)), notificationsAllowed = false))
     }
 
     private fun setup(protection: Protection, hasApps: Boolean = false, hasBreathed: Boolean = false) =

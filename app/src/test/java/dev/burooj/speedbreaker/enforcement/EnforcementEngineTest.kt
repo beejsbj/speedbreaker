@@ -768,6 +768,22 @@ class EnforcementEngineTest {
     }
 
     @Test
+    fun `a new opening takes priority over a simultaneous check-in without losing it`() {
+        val apps = mapOf(TARGET to AppPolicy(continuousSeconds = 10), "z.app" to AppPolicy())
+        val settings = settings(apps = apps)
+        val engine = continuedEngine(settings, continuedAtMs = 12_000)
+
+        val opening = engine.update(settings, observation(visible = apps.keys, elapsedMs = 22_000))
+        assertEquals("z.app", opening.breaker?.packageName)
+        assertEquals(Trigger.OPENING, opening.breaker?.trigger)
+
+        engine.choose(Choice.Continue, settings, observation(visible = apps.keys, elapsedMs = 34_000))
+        val checkIn = engine.update(settings, observation(visible = apps.keys, elapsedMs = 34_250))
+        assertEquals(TARGET, checkIn.breaker?.packageName)
+        assertEquals(Trigger.CONTINUOUS, checkIn.breaker?.trigger)
+    }
+
+    @Test
     fun `visible target keeps its accumulated session through another targets long overlay`() {
         val other = "other.app"
         val apps = mapOf(TARGET to AppPolicy(), other to AppPolicy(continuousSeconds = 10))
@@ -799,6 +815,44 @@ class EnforcementEngineTest {
         )
         assertEquals(other, continuous.breaker?.packageName)
         assertEquals(Trigger.CONTINUOUS, continuous.breaker?.trigger)
+    }
+
+    @Test
+    fun `navigation releasing another breath excludes its final tick from visible use`() {
+        val other = "other.app"
+        val apps = mapOf(TARGET to AppPolicy(continuousSeconds = 10), other to AppPolicy())
+        val settings = settings(breathSeconds = 8, apps = apps)
+        val engine = continuedEngine(settings, continuedAtMs = 8_000)
+
+        // TARGET has 250 ms left when the other app opens alongside it.
+        val opening = engine.update(settings, observation(visible = apps.keys, elapsedMs = 17_750))
+        assertEquals(other, opening.breaker?.packageName)
+        engine.update(settings, observation(visible = apps.keys, elapsedMs = 25_500))
+
+        // Only TARGET remains at the end of the eight-second lock.
+        assertNull(engine.update(settings, observation(elapsedMs = 25_750)).breaker)
+        assertNull(engine.update(settings, observation(elapsedMs = 25_999)).breaker)
+        val checkIn = engine.update(settings, observation(elapsedMs = 26_000))
+        assertEquals(TARGET, checkIn.breaker?.packageName)
+        assertEquals(Trigger.CONTINUOUS, checkIn.breaker?.trigger)
+    }
+
+    @Test
+    fun `deselecting another target excludes its entire breath even without intervening ticks`() {
+        val single = settings(breathSeconds = 8, continuousSeconds = 10)
+        val other = "other.app"
+        val both = single.copy(apps = single.apps + (other to AppPolicy()))
+        val engine = continuedEngine(both, continuedAtMs = 8_000)
+
+        val opening = engine.update(both, observation(visible = both.apps.keys, elapsedMs = 13_000))
+        assertEquals(other, opening.breaker?.packageName)
+        assertNull(engine.update(single, observation(visible = both.apps.keys, elapsedMs = 19_000)).breaker)
+
+        // The five seconds before the overlay still count, and five more are due.
+        assertNull(engine.update(single, observation(elapsedMs = 23_999)).breaker)
+        val checkIn = engine.update(single, observation(elapsedMs = 24_000))
+        assertEquals(TARGET, checkIn.breaker?.packageName)
+        assertEquals(Trigger.CONTINUOUS, checkIn.breaker?.trigger)
     }
 
     @Test

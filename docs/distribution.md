@@ -1,12 +1,13 @@
 # Discovery and store distribution
 
-Store status checked October 11, 2026; the latest GitHub release (**1.0.7**, November 12)
-is the public Android release. Store preparation is implemented in PR #8; no F-Droid or Google Play
-submission/approval is claimed. The owner discontinued Apple Developer/App Store
-work; the native iOS feasibility prototype remains saved.
+The public Android APK is available through
+[GitHub Releases](https://github.com/beejsbj/speedbreaker/releases).
+Store preparation began in [#8](https://github.com/beejsbj/speedbreaker/pull/8).
+The [dated store records](store/status.md) distinguish Play testing milestones
+from production access. The owner discontinued Apple Developer/App Store work
+and retained the native iOS feasibility prototype.
 
-See [the current evidence and blockers](store/status.md),
-[Google Play submission packet](store/google-play.md),
+See the [Google Play submission packet](store/google-play.md),
 [F-Droid inclusion record](store/fdroid.md), and [retained native iOS prototype](https://github.com/beejsbj/speedbreaker/tree/release/ios-feasibility/ios).
 The deployed [privacy policy](https://beejsbj.github.io/speedbreaker/privacy.html)
 and [support page](https://beejsbj.github.io/speedbreaker/support.html) are public.
@@ -68,18 +69,13 @@ Never give a store submission worker access to release keys unnecessarily.
 
 ## Google Play
 
-The stable 1.0.1 APK targets API 35; the 1.0.2 candidate targets API 36. Google's current requirement for **new mobile
-apps and updates** is API 36 or newer, so a Play candidate needs an SDK upgrade
-and Android 16 behavior/device testing. This does not prevent distributing the
-current APK on GitHub. Recheck the requirement at submission time:
-[target API policy](https://support.google.com/googleplay/android-developer/answer/11926878?hl=en).
-
-Prepare an Android App Bundle, establish the Play App Signing/update strategy,
-and complete the listing, privacy policy, Data safety and content-rating forms
-from the actual app behavior. Confirm the developer account and identity setup
-without inventing account details. Newer personal accounts may need a closed
-test with at least 12 continuously opted-in testers for 14 days before applying
-for production access; see the [account-specific testing rules](https://support.google.com/googleplay/android-developer/answer/14151465?hl=en).
+The [app targets API 36](../app/build.gradle.kts). Recheck the
+[target API policy](https://support.google.com/googleplay/android-developer/answer/11926878?hl=en)
+at submission and test Android 16 behavior on devices. Play and GitHub have
+[different signing identities](store/google-play.md#signing-and-tracks).
+Switching channels requires uninstalling, which clears settings and totals.
+Check [closed testing and production access](store/google-play.md#closed-testing-and-production-access)
+in Play Console before applying.
 
 Accessibility use requires particular attention. Speedbreaker is a general
 attention aid, not a service whose primary purpose is assisting disabilities;

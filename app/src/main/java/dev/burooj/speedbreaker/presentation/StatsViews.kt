@@ -77,10 +77,8 @@ import dev.burooj.speedbreaker.presentation.components.appCatalog
 internal fun BreathedHeader(
     stats: BreathStats,
     today: String,
-    appCount: Int,
-    restingUntil: String?,
+    schedule: HomeSchedule,
     notificationsAllowed: Boolean,
-    firstAppLabel: String?,
     onShowApps: () -> Unit,
 ) {
     Surface(
@@ -90,9 +88,9 @@ internal fun BreathedHeader(
     ) {
         Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 20.dp)) {
             StatusPill(
-                text = statusPillText(appCount, restingUntil),
-                description = statusPillDescription(appCount, restingUntil),
-                resting = restingUntil != null,
+                text = schedule.pillText,
+                description = schedule.description,
+                resting = schedule !is HomeSchedule.Active,
                 onClick = onShowApps,
             )
             Spacer(Modifier.height(14.dp))
@@ -100,7 +98,7 @@ internal fun BreathedHeader(
                 Text("No breaths yet", style = MaterialTheme.typography.headlineMedium)
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = "Open ${firstAppLabel ?: "a chosen app"} and your first one begins.",
+                    text = schedule.firstBreath,
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -123,7 +121,7 @@ internal fun BreathedHeader(
                     )
                 }
             }
-            pauseNote(restingUntil, notificationsAllowed)?.let { note ->
+            pauseNote(schedule, notificationsAllowed)?.let { note ->
                 Spacer(Modifier.height(14.dp))
                 Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }

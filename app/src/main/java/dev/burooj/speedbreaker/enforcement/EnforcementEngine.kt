@@ -66,13 +66,13 @@ internal class EnforcementEngine(initialPauses: Map<String, PauseState> = emptyM
 
     private data class Reconciliation(
         val expiredPauses: Set<String>,
-        val activeNow: Map<String, Boolean>,
+        val activeNow: Set<String>,
         /** Diagnostics only: how long a resumed session's target was away. */
         val resumedAfterMs: Map<String, Long> = emptyMap(),
     )
 
     private val sessions = mutableMapOf<String, Session>()
-    private val previouslyActive = mutableMapOf<String, Boolean>()
+    private var previouslyActive: Set<String> = emptySet()
     private val suppressedUntilInactive = mutableSetOf<String>()
     private val pendingTriggers = mutableMapOf<String, Trigger>()
     private var pauses: Map<String, PauseState> = initialPauses.toMap()
@@ -150,7 +150,7 @@ internal class EnforcementEngine(initialPauses: Map<String, PauseState> = emptyM
                 clearBreaker(BreakerEnd.CHOICE_PAUSE, observation.elapsedMs)
                 navigationPendingDuringHardLock = false
                 sessions.remove(current.packageName)
-                previouslyActive[current.packageName] = false
+                previouslyActive -= current.packageName
             }
 
             is Choice.Redirect -> {
@@ -182,14 +182,13 @@ internal class EnforcementEngine(initialPauses: Map<String, PauseState> = emptyM
 
         pauses = pauses + (packageName to state.copy(untilEpochMs = 0))
         sessions.remove(packageName)
-        previouslyActive[packageName] = false
         if (breaker?.packageName == packageName) {
             clearBreaker(BreakerEnd.PAUSE_ENDED, observation.elapsedMs)
             navigationPendingDuringHardLock = false
         }
 
         val active = isEligible(packageName, settings, observation)
-        previouslyActive[packageName] = active
+        if (active) previouslyActive += packageName else previouslyActive -= packageName
         if (breaker == null && active && packageName !in suppressedUntilInactive) {
             startBreaker(packageName, Trigger.OPENING, settings, observation)
         } else if (active && packageName !in suppressedUntilInactive) {
@@ -203,24 +202,24 @@ internal class EnforcementEngine(initialPauses: Map<String, PauseState> = emptyM
         val selected = settings.apps.keys
 
         sessions.keys.retainAll(selected)
-        previouslyActive.keys.retainAll(selected)
-        suppressedUntilInactive.retainAll(selected)
-        pendingTriggers.keys.retainAll(selected)
         lastVerdict.keys.retainAll(selected)
 
         if (!settings.consentAccepted) {
             clearBreaker(BreakerEnd.CONSENT_OFF, observation.elapsedMs)
             navigationPendingDuringHardLock = false
             sessions.clear()
-            previouslyActive.clear()
+            previouslyActive = emptySet()
             suppressedUntilInactive.clear()
             pendingTriggers.clear()
-            return Reconciliation(expiredPauses, emptyMap())
+            return Reconciliation(expiredPauses, emptySet())
         }
 
-        val activeNow = selected.associateWith { isEligible(it, settings, observation) }
-        suppressedUntilInactive.removeAll { activeNow[it] != true }
-        pendingTriggers.keys.removeAll { activeNow[it] != true }
+        // Only visible targets can be active. Avoid scanning every configured app on each tick.
+        val activeNow = observation.visiblePackages.filterTo(mutableSetOf()) {
+            isEligible(it, settings, observation)
+        }
+        suppressedUntilInactive.retainAll(activeNow)
+        pendingTriggers.keys.retainAll(activeNow)
 
         // A locked or non-interactive phone, and system safety UI, end active-use
         // sessions. Time in either state must never be reconstructed as app use.
@@ -274,14 +273,16 @@ internal class EnforcementEngine(initialPauses: Map<String, PauseState> = emptyM
             }
         }
 
-        val overlayShowing = breaker != null
+        // A breath released by this observation still covered the interval since the last one.
+        val overlayWasShowing = current != null
         val resumedAfterMs = mutableMapOf<String, Long>()
-        for (packageName in selected.sorted()) {
-            val session = sessions[packageName] ?: continue
+        val sessionIterator = sessions.iterator()
+        while (sessionIterator.hasNext()) {
+            val (packageName, session) = sessionIterator.next()
             val scheduleActive = isScheduleActive(effectiveSchedule(packageName, settings), observation)
             val paused = isPaused(packageName, observation.epochMs)
             if (!scheduleActive || paused) {
-                sessions.remove(packageName)
+                sessionIterator.remove()
                 continue
             }
 
@@ -297,17 +298,17 @@ internal class EnforcementEngine(initialPauses: Map<String, PauseState> = emptyM
             }
             session.continuousEnabled = continuousEnabled
 
-            val activelyVisible = activeNow[packageName] == true
+            val activelyVisible = packageName in activeNow
             if (activelyVisible) {
                 val absence = session.absentSinceElapsedMs?.let {
                     nonNegativeDelta(observation.elapsedMs, it)
                 }
                 if (absence != null && absence > ABSENCE_GRACE_MS) {
-                    sessions.remove(packageName)
+                    sessionIterator.remove()
                     continue
                 }
                 if (absence != null) resumedAfterMs[packageName] = absence
-                if (session.wasActivelyVisible && !overlayShowing) {
+                if (session.wasActivelyVisible && !overlayWasShowing) {
                     session.activeMs = safeAdd(
                         session.activeMs,
                         nonNegativeDelta(observation.elapsedMs, session.lastElapsedMs),
@@ -324,7 +325,7 @@ internal class EnforcementEngine(initialPauses: Map<String, PauseState> = emptyM
                     nonNegativeDelta(observation.elapsedMs, it)
                 }
                 if (absence != null && absence > ABSENCE_GRACE_MS) {
-                    sessions.remove(packageName)
+                    sessionIterator.remove()
                     continue
                 }
             }
@@ -341,36 +342,28 @@ internal class EnforcementEngine(initialPauses: Map<String, PauseState> = emptyM
     ) {
         if (!settings.consentAccepted) {
             noteTargets(settings, observation, reconciliation, openingSkips(settings, observation), null)
-            rememberActivity(reconciliation.activeNow)
             return
         }
 
-        val openingCandidates = reconciliation.activeNow.keys
-            .asSequence()
-            .filter { reconciliation.activeNow[it] == true }
-            .filter { it !in sessions }
-            .filter { it !in suppressedUntilInactive }
-            .filter { previouslyActive[it] != true || it in reconciliation.expiredPauses }
-            .sorted()
-            .toList()
-        openingCandidates.forEach { pendingTriggers[it] = Trigger.OPENING }
-
-        val continuousCandidates = sessions.keys
-            .asSequence()
-            .filter { reconciliation.activeNow[it] == true }
-            .filter { packageName ->
-                val seconds = settings.apps[packageName]?.continuousSeconds
-                seconds != null && seconds > 0 &&
-                    sessions.getValue(packageName).activeMs >= seconds * MILLIS_PER_SECOND
+        // startNextPending resolves priority and package order independently of window order.
+        for (packageName in reconciliation.activeNow) {
+            val session = sessions[packageName]
+            if (session == null) {
+                if (packageName !in suppressedUntilInactive &&
+                    (packageName !in previouslyActive || packageName in reconciliation.expiredPauses)
+                ) {
+                    pendingTriggers[packageName] = Trigger.OPENING
+                }
+            } else {
+                val seconds = settings.apps[packageName]?.continuousSeconds ?: continue
+                if (seconds > 0 && session.activeMs >= seconds * MILLIS_PER_SECOND) {
+                    pendingTriggers.putIfAbsent(packageName, Trigger.CONTINUOUS)
+                }
             }
-            .sorted()
-            .toList()
-        continuousCandidates.forEach {
-            pendingTriggers.putIfAbsent(it, Trigger.CONTINUOUS)
         }
 
         val skips = openingSkips(settings, observation)
-        rememberActivity(reconciliation.activeNow)
+        previouslyActive = reconciliation.activeNow
         // A navigation event must yield the surface before another queued
         // split-screen target can be presented from the same stale window set.
         val started = if (breaker != null || observation.navigationAway) {
@@ -383,17 +376,12 @@ internal class EnforcementEngine(initialPauses: Map<String, PauseState> = emptyM
 
     private fun startNextPending(settings: Settings, observation: Observation): String? {
         val next = pendingTriggers.entries
-            .sortedWith(compareBy<Map.Entry<String, Trigger>> { it.value != Trigger.OPENING }.thenBy { it.key })
-            .firstOrNull()
+            .minWithOrNull(compareBy<Map.Entry<String, Trigger>> { it.value != Trigger.OPENING }.thenBy { it.key })
             ?: return null
         pendingTriggers.remove(next.key)
         if (next.value == Trigger.CONTINUOUS) sessions[next.key]?.activeMs = 0
         startBreaker(next.key, next.value, settings, observation)
         return next.key
-    }
-
-    private fun rememberActivity(activeNow: Map<String, Boolean>) {
-        for ((packageName, active) in activeNow) previouslyActive[packageName] = active
     }
 
     private fun startBreaker(
@@ -476,8 +464,8 @@ internal class EnforcementEngine(initialPauses: Map<String, PauseState> = emptyM
 
     /** Verdicts for the selected targets in view, taken before this observation is remembered. */
     private fun openingSkips(settings: Settings, observation: Observation): Map<String, OpeningSkip?> =
-        settings.apps.keys
-            .filter { it in observation.visiblePackages }
+        observation.visiblePackages
+            .filter { it in settings.apps }
             .associateWith { packageName ->
                 openingSkipReason(
                     OpeningFacts(
@@ -492,7 +480,7 @@ internal class EnforcementEngine(initialPauses: Map<String, PauseState> = emptyM
                         triggerQueued = packageName in pendingTriggers,
                         inSession = packageName in sessions,
                         suppressedUntilInactive = packageName in suppressedUntilInactive,
-                        previouslyActive = previouslyActive[packageName] == true,
+                        previouslyActive = packageName in previouslyActive,
                         otherBreakerActive = breaker?.let { it.packageName != packageName } == true,
                         navigationAway = observation.navigationAway,
                     ),
@@ -511,12 +499,13 @@ internal class EnforcementEngine(initialPauses: Map<String, PauseState> = emptyM
         skips: Map<String, OpeningSkip?>,
         started: String?,
     ) {
-        for (packageName in settings.apps.keys.sorted()) {
-            if (packageName !in observation.visiblePackages) {
-                if (lastVerdict.containsKey(packageName)) {
-                    lastVerdict.remove(packageName)
-                    record(EngineDecision.TargetHidden(packageName))
-                }
+        // Merge previous and current sightings to keep hidden and visible decisions in package order.
+        for (packageName in (lastVerdict.keys + skips.keys).sorted()) {
+            if (packageName !in skips) {
+                // Ending a deselected target's breath can also leave a verdict.
+                if (packageName !in settings.apps) continue
+                lastVerdict.remove(packageName)
+                record(EngineDecision.TargetHidden(packageName))
                 continue
             }
             val current = breaker
@@ -549,6 +538,7 @@ internal class EnforcementEngine(initialPauses: Map<String, PauseState> = emptyM
     }
 
     private fun normalizePauses(settings: Settings, observation: Observation): Set<String> {
+        if (pauses.isEmpty()) return emptySet()
         val today = localDay(observation)
         val expired = mutableSetOf<String>()
         val normalized = buildMap {
@@ -588,7 +578,7 @@ internal class EnforcementEngine(initialPauses: Map<String, PauseState> = emptyM
         settings.apps[packageName]?.schedule ?: settings.schedule
 
     private fun isScheduleActive(schedule: WeeklySchedule?, observation: Observation): Boolean =
-        schedule.isActiveAt(Instant.ofEpochMilli(observation.epochMs).atZone(observation.zoneId))
+        schedule == null || schedule.isActiveAt(Instant.ofEpochMilli(observation.epochMs).atZone(observation.zoneId))
 
     private fun localDay(observation: Observation): String =
         Instant.ofEpochMilli(observation.epochMs)

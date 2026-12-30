@@ -53,10 +53,12 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -67,7 +69,6 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.burooj.speedbreaker.enforcement.Breaker
@@ -82,6 +83,7 @@ import dev.burooj.speedbreaker.presentation.theme.Motion
 import dev.burooj.speedbreaker.presentation.theme.SpeedbreakerTheme
 import kotlinx.coroutines.delay
 import kotlin.math.ceil
+import kotlin.math.roundToLong
 
 internal data class RedirectDestination(
     val packageName: String,
@@ -526,21 +528,7 @@ private fun Choices(
                 )
             }
             if (redirects.isNotEmpty()) {
-                Column(Modifier.fillMaxWidth().padding(top = 24.dp)) {
-                    Eyebrow("Or go to", Modifier.padding(start = 4.dp, bottom = 10.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        redirects.forEach { destination ->
-                            RedirectTile(
-                                destination = destination,
-                                onClick = { onChoice(Choice.Redirect(destination.packageName)) },
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
-                    }
-                }
+                RedirectTiles(redirects, onChoice)
             }
         }
     }
@@ -579,6 +567,41 @@ private fun ChoiceButton(
     }
 }
 
+private val RedirectTilePadding = 6.dp
+private val RedirectIconSize = 44.dp
+
+@Composable
+private fun RedirectTiles(redirects: List<RedirectDestination>, onChoice: (Choice) -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 24.dp)) {
+        // Keep one row when every label fits. Use the actual choices pane width in landscape.
+        val gap = 8.dp
+        val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+        val style = MaterialTheme.typography.labelMedium
+        val widest = redirects.maxOf { measurer.measure(it.label, style).size.width }
+        val tileWidth = maxOf(RedirectIconSize, with(LocalDensity.current) { widest.toDp() }) +
+            RedirectTilePadding * 2
+        val columns = when {
+            tileWidth * redirects.size + gap * (redirects.size - 1) <= maxWidth -> redirects.size
+            tileWidth * 2 + gap <= maxWidth -> 2
+            else -> 1
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(gap)) {
+            Eyebrow("Or go to", Modifier.padding(start = 4.dp, bottom = 2.dp))
+            redirects.chunked(columns).forEach { row ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                    row.forEach { destination ->
+                        RedirectTile(
+                            destination = destination,
+                            onClick = { onChoice(Choice.Redirect(destination.packageName)) },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun RedirectTile(
     destination: RedirectDestination,
@@ -596,22 +619,25 @@ private fun RedirectTile(
             .semantics { onClick(label = "Open ${destination.label}") { onClick(); true } },
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 14.dp),
+            modifier = Modifier.padding(horizontal = RedirectTilePadding, vertical = 14.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
-            AppGlyph(destination.packageName, destination.label, size = 44.dp)
+            AppGlyph(destination.packageName, destination.label, size = RedirectIconSize)
             Spacer(Modifier.height(8.dp))
             Text(
                 text = destination.label,
+                modifier = Modifier.fillMaxWidth(),
                 style = MaterialTheme.typography.labelMedium,
                 textAlign = TextAlign.Center,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
         }
     }
 }
+
+/** Only the reflection prompt waits. Never scale the hard lock or the action gates. */
+internal fun revealDelayMs(delayMs: Int, scale: MotionDurationScale?): Long =
+    (delayMs * (scale?.scaleFactor ?: 1f)).roundToLong()
 
 /**
  * Fades (and, with motion on, gently rises) content in after [delayMs].
@@ -628,8 +654,10 @@ private fun Reveal(
 ) {
     val state = remember { MutableTransitionState(initiallyVisible) }
     val stagger = motionEnabled && !LocalStillBreath.current
-    LaunchedEffect(visible) {
-        if (visible && stagger && !state.currentState) delay(delayMs.toLong())
+    LaunchedEffect(visible, stagger) {
+        if (visible && stagger && !state.currentState) {
+            delay(revealDelayMs(delayMs, coroutineContext[MotionDurationScale]))
+        }
         state.targetState = visible
     }
     val enter = if (!motionEnabled) {

@@ -57,12 +57,10 @@ and emits signed SHA-256 and source/build receipts. Its password is read through
 the existing credential flow or prompt; never pass a password in the command.
 Heavy compilation occurs on hosted CI or the Mac, not the signing host.
 
-The Play bundle is unsigned. After account setup, configure existing-key Play
-App Signing and an upload identity before signing/uploading it. Do not mistake
-upload-key certification for installed update compatibility. No automated
-production upload is configured while Console identity, API access and signing
-configuration are absent. The prepared packet in [google-play.md](google-play.md)
-lets authenticated Console work continue without recreating assets/declarations.
+CI produces an unsigned Play bundle. Play publishing remains manual.
+The [recorded signing choice](google-play.md#signing-and-tracks) uses a
+registered upload key for bundles and Google's app signing key for installed
+APKs. The GitHub APK packaging steps above apply only to the GitHub channel.
 
 ## Publishing evidence
 

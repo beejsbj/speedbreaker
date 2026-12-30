@@ -147,7 +147,7 @@ app. Clearing app storage is a reset and deletes your choices and pause state.
 ### A chosen app opens without a breath
 
 Check that the app is still selected, Accessibility is connected, and its
-schedule is currently active. Call-state access must be allowed, and Android
+schedule is currently active. [Phone permission](#phone-permission-optional) is optional. Android
 must not be reporting a call or communication audio. A fifteen-minute Pause suppresses intervention;
 a quick return after Continue can also resume a session without another breath.
 
@@ -155,6 +155,23 @@ On Samsung, use **Settings → Reliability → Battery and background** to open 
 app info, then set **Battery → Unrestricted** if available. Background behavior
 varies by phone; extended idle reliability has not been verified on release
 1.0.1. If breaths keep going missing, report the phone model and exact conditions.
+
+### A payment app names Speedbreaker in a security warning
+
+A [Google Pay India user reported](https://github.com/beejsbj/speedbreaker/issues/94)
+that UPI payments were blocked while Speedbreaker’s Accessibility service was
+enabled. We don’t know which versions or install sources are affected. **Pause
+15 min** only pauses breaths for one app. The Accessibility service stays on.
+
+Stop at the warning and follow the payment provider’s security guidance. Contact
+the provider through its official support channel if you need help. Keep device
+protections enabled. Switching Speedbreaker builds is unproven and can cost you
+your local settings and totals if you have to uninstall.
+
+If you already saw the warning, you can help by reporting the Android and app
+versions, where you installed Speedbreaker, and whether a breath was visible.
+Please leave out account details, transaction information, screenshots and
+device logs. You don’t need to make a payment to report this.
 
 ### Pause is unavailable
 

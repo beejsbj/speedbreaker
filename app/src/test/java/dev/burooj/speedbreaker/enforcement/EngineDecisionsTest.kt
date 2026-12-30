@@ -402,6 +402,27 @@ class EngineDecisionsTest {
     }
 
     @Test
+    fun `hidden and newly visible targets are reported together in package order`() {
+        val apps = listOf("c.app", "b.app", "a.app").associateWith { AppPolicy() }
+        val settings = settings(apps = apps)
+        val engine = EnforcementEngine()
+        engine.update(settings, observation(visible = setOf("b.app"), safety = true))
+        engine.takeDecisions()
+
+        val next = observation(visible = setOf("c.app", "a.app"), safety = true, elapsedMs = 250)
+        engine.update(settings, next)
+        engine.update(settings, next.copy(elapsedMs = 500))
+        assertEquals(
+            listOf(
+                EngineDecision.OpeningSkipped("a.app", OpeningSkip.SAFETY),
+                EngineDecision.TargetHidden("b.app"),
+                EngineDecision.OpeningSkipped("c.app", OpeningSkip.SAFETY),
+            ),
+            engine.takeDecisions(),
+        )
+    }
+
+    @Test
     fun `navigation release and Back are told apart`() {
         val settings = settings()
         val navigated = EnforcementEngine()
