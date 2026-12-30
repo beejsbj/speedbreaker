@@ -5,7 +5,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -73,7 +72,7 @@ class RedirectLabelsTest {
             }
         }
         compose.onNodeWithText("Leave").performScrollTo().assertIsDisplayed().assertIsEnabled()
-        compose.onNodeWithText("Continue in 4s").assertIsNotEnabled()
+        compose.assertContinueCountdown("Continue in 4s")
         val positions = labels.map { compose.onNodeWithText(it).fetchSemanticsNode().positionInRoot }
         assertEquals(rows, positions.distinctBy { it.y }.size)
         assertEquals(positions, positions.sortedWith(compareBy({ it.y }, { it.x })))
