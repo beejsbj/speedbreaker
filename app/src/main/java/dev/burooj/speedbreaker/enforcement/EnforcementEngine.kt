@@ -273,7 +273,8 @@ internal class EnforcementEngine(initialPauses: Map<String, PauseState> = emptyM
             }
         }
 
-        val overlayShowing = breaker != null
+        // A breath released by this observation still covered the interval since the last one.
+        val overlayWasShowing = current != null
         val resumedAfterMs = mutableMapOf<String, Long>()
         val sessionIterator = sessions.iterator()
         while (sessionIterator.hasNext()) {
@@ -307,7 +308,7 @@ internal class EnforcementEngine(initialPauses: Map<String, PauseState> = emptyM
                     continue
                 }
                 if (absence != null) resumedAfterMs[packageName] = absence
-                if (session.wasActivelyVisible && !overlayShowing) {
+                if (session.wasActivelyVisible && !overlayWasShowing) {
                     session.activeMs = safeAdd(
                         session.activeMs,
                         nonNegativeDelta(observation.elapsedMs, session.lastElapsedMs),
