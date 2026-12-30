@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       app_ref:
-        description: 'App source revision to test; empty uses this workflow revision'
+        description: 'App source revision to test; empty uses the pinned candidate on test/device-regression, otherwise the workflow revision'
         type: string
         default: ''
       baseline_without_phone_permission:
@@ -46,8 +46,8 @@ jobs:
       - name: Install build SDK
         run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "platforms;android-36" "build-tools;36.0.0"'
       - name: Build app candidate
-        working-directory: source-app
-        run: ./gradlew :app:assembleCommunityDebug --no-daemon --no-configuration-cache --max-workers=2
+        id: candidate
+        run: python3 tools/call-fixture/build_candidate.py
       - name: Build isolated fixture
         run: ./gradlew -PcallFixture=true :call-fixture:assembleDebug --no-daemon --no-configuration-cache --max-workers=2
       - name: Enable KVM for the runner
@@ -58,6 +58,7 @@ jobs:
       - name: Test real Telecom and SystemUI
         uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
         env:
+          CANDIDATE_APK: ${{ steps.candidate.outputs.apk }}
           BASELINE_WITHOUT_PHONE_PERMISSION: ${{ inputs.baseline_without_phone_permission }}
         with:
           api-level: ${{ matrix.api }}
@@ -75,5 +76,5 @@ jobs:
           path: |
             build/device-regression/
             tools/call-fixture/build/outputs/apk/debug/
-            source-app/app/build/outputs/apk/community/debug/
+            ${{ steps.candidate.outputs.apk }}
           retention-days: 7

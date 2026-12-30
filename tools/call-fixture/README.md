@@ -30,18 +30,21 @@ It does not request notification-listener access. The fixture alone receives
 notification-policy access to enter silent mode reproducibly.
 
 The separate `Android device regression` workflow checks out the app candidate
-separately from the fixture. No production source is copied into this test branch.
-It runs for app/tooling pull requests and main pushes, and supports manual
-dispatch with an independent app revision:
+separately from the fixture. It runs on pushes to `test/device-regression`
+and on manual dispatch. Pull requests and pushes to `main` do not trigger it.
+To use the workflow on `main` with an independent candidate, add
+`-f app_ref=<commit>` to the first command:
 
 ```sh
-gh workflow run android-device.yml --ref release/store-distribution
+gh workflow run android-device.yml --ref main
 gh run list --workflow android-device.yml --limit 3
 gh run watch <run-id> --exit-status
 gh run download <run-id> --dir build/device-evidence
 ```
 
-An empty `app_ref` tests the workflow's source revision. For a historical
+An empty `app_ref` tests the workflow's source revision, except on
+`test/device-regression` where it selects the pinned `2b0bbdd` candidate.
+For a historical
 pre-flavor APK, explicitly pass its old `app/build/outputs/apk/debug/app-debug.apk`
 path to the local runner. The hosted workflow selects the matching build task
 for historical revisions. APK SHA-256 values and the separate app commit are
