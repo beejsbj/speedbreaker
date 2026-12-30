@@ -1,5 +1,32 @@
 # Store distribution status
 
+## Google Play evidence
+
+This summary follows the [December 29, 2026 update to #59](https://github.com/beejsbj/speedbreaker/issues/59#issuecomment-8199503811).
+It records the latest public reports for each step. Check Play Console for
+the current track, review and production status before acting.
+
+| Step | Recorded evidence | Still to verify |
+| --- | --- | --- |
+| Account (#60) | [Identity, phone and profile checks](https://github.com/beejsbj/speedbreaker/issues/60) are marked complete. [App creation](https://github.com/beejsbj/speedbreaker/issues/63#issuecomment-6731190016) was reported November 8. | The public support address was entered. Confirm its verification status in Console. |
+| Signing and internal testing (#63) | On November 9 the owner [kept Google's app signing key](https://github.com/beejsbj/speedbreaker/issues/63#issuecomment-6735852709). Play registered the upload key and [distributed 1.0.5 (code 9) internally](https://github.com/beejsbj/speedbreaker/issues/63#issuecomment-6745056118). | Internal distribution establishes neither closed-test participation nor review. |
+| Listing (#61) | The [November 13 listing and declarations](https://github.com/beejsbj/speedbreaker/issues/61#issuecomment-6860028842) were saved with four 1.0.7 screenshots. | Compare the images and declarations with the intended build and check submission status. |
+| Accessibility and closed-test draft (#62) | The [last November 13 update](https://github.com/beejsbj/speedbreaker/issues/62#issuecomment-6862504834) records the 1.0.9 (code 13) draft and matching video in the declaration. It reported the draft had not been sent for review. | Confirm which build and video are in Console. Check the [demonstration requirements](google-play.md#accessibilityservice-declaration-draft) for any changes. |
+| Closed testing (#64) | [#95](https://github.com/beejsbj/speedbreaker/pull/95) added direct enrollment instructions and private feedback options. The [Pages deployment](https://github.com/beejsbj/speedbreaker/actions/runs/50215478472) succeeded. | [Check eligible opt-ins and dates](https://github.com/beejsbj/speedbreaker/issues/64#issuecomment-8199504831) in Console, summarize feedback and fixes, and confirm any application or production decision separately. |
+
+**Build evidence.** The Android checks for
+[1.0.5](https://github.com/beejsbj/speedbreaker/actions/runs/42587050642),
+[1.0.7](https://github.com/beejsbj/speedbreaker/actions/runs/43348385566) and
+[1.0.9](https://github.com/beejsbj/speedbreaker/actions/runs/43486191144)
+passed. GitHub listed zero artifacts for each run at this check. Those runs
+cannot supply the original files for verification. For a new candidate, use
+[verified inputs for its exact source](automation.md#recover-verified-ci-inputs).
+
+## October 2026 history
+
+The account, signing and testing notes below describe the October checkpoints.
+Use the [submission packet](google-play.md) for the next candidate.
+
 Updated October 11, 2026. Implementation PR:
 https://github.com/beejsbj/speedbreaker/pull/8
 Tracking: Linear BJS-532. Working branch: `release/store-distribution`.
@@ -26,7 +53,7 @@ October 11 history.
 | iOS feasibility | Native SwiftUI/Screen Time source retained on separate `release/ios-feasibility` branch; all four targets compiled unsigned in hosted run 38157800786. No opening/breathing-overlay parity claim. | **App Store path discontinued at owner's request October 11.** No Apple membership/entitlement/submission pursued. Real-device behavior unverified. |
 | Independent code review | Astra high reviewed cc5d370; no new substantive source finding, stale status wording corrected. Actual Sol6.1 xhigh review identified an editable signing-receipt gap; fixed in b899ff0 and independently reproduced positive/tampered host checks. Astra and Sol 6.1 reviewed native integration at eb14946. Sol found a failed-ADB-transfer acceptance gap; resolved in 45e09ac, verified by both models. Final device-tooling review remains pending. | None; receipt and reconciled findings will be recorded here. |
 
-## Owner decisions carried forward
+### Owner decisions carried forward
 
 - Preserve Android 8 on F-Droid; wait for rotation support instead of changing
   minimum SDK or signing identity.
