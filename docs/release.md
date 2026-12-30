@@ -40,6 +40,15 @@ whose APK is, or is about to be, public.
 
 ## Signing locally
 
+Install the [build prerequisites](build-and-test.md#prerequisites) and keep both
+Build Tools versions in the same SDK. The app builds with **36.0.0**. The local
+packaging script also requires `apksigner` and `aapt` from **35.0.0**, including
+when you supply a hosted APK with `--skip-build`. The signer version matches CI.
+
+```sh
+sdkmanager "build-tools;35.0.0" "build-tools;36.0.0"
+```
+
 `scripts/package_release.py` remains the offline path and uses the same signing code. It builds the
 non-debuggable release variant, signs it, verifies the signature, and emits the APK,
 SHA-256 sidecar, and source receipt in `dist/`.
