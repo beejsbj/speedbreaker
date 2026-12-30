@@ -181,7 +181,9 @@ internal class SpeedbreakerService : AccessibilityService() {
         ) {
             latchNavigation(if (packageName == "com.android.systemui") "systemui-app-window" else "launcher")
         }
-        val forceSafetyYield = overlay.isShowing && safetyPolicy.isImmediateYieldPackage(packageName)
+        val forceSafetyYield = safetyPolicy.shouldForceYield(
+            packageName, overlay.isShowing, engine?.hasPipSession() == true,
+        )
         reconcile(forceSafetyYield = forceSafetyYield)
     }
 
@@ -463,18 +465,30 @@ internal class SpeedbreakerService : AccessibilityService() {
         userBack: Boolean = false,
     ): Observation {
         val elapsedMs = SystemClock.elapsedRealtime()
-        val visiblePackages = windowReader.visiblePackages(elapsedMs)
+        val windows = windowReader.visibleWindows(elapsedMs)
+        val visiblePackages = windows.packages
         // Recents is a SystemUI application window: seeing it is navigation.
         if (overlay.isShowing && "com.android.systemui" in visiblePackages) {
             latchNavigation("systemui-app-window")
         }
         val power = getSystemService(PowerManager::class.java)
         val interactive = power?.isInteractive == true
+        val reason = if (!interactive && !forceSafetyYield && engine?.hasPipSession() != true) {
+            SafetyPolicy.Yield.LOCK
+        } else {
+            safetyPolicy.yieldReason(visiblePackages, interactive, forceSafetyYield)
+        }
+        // Never mistake cached windows from before unlock for a fresh PiP match.
+        if (reason == SafetyPolicy.Yield.LOCK && engine?.hasPipSession() == true) {
+            windowReader.clearWindowCache()
+        }
         return Observation(
             visiblePackages = visiblePackages,
             interactive = interactive,
-            safetyUiVisible = forceSafetyYield || !interactive ||
-                safetyPolicy.safetyUiVisible(visiblePackages),
+            safetyUiVisible = reason != SafetyPolicy.Yield.NONE,
+            lockOnly = reason == SafetyPolicy.Yield.LOCK,
+            pipOnly = windows.pipOnly,
+            windowsCached = windows.cached,
             navigationAway = navigationAway || navigationAwayLatched,
             userBack = userBack,
             elapsedMs = elapsedMs,

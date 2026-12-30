@@ -34,6 +34,32 @@ internal fun WeeklySchedule?.isActiveAt(local: ZonedDateTime): Boolean {
         minute < yesterdayWindow.endMinute
 }
 
+/** Whether every instant from [from] through [through], inclusive, was scheduled. */
+internal fun WeeklySchedule.isContinuouslyActive(from: ZonedDateTime, through: ZonedDateTime): Boolean {
+    if (from.zone != through.zone || through.isBefore(from)) return false
+    if (!isActiveAt(from) || !isActiveAt(through)) return false
+
+    // Across a skipped or repeated hour, only assume continuity for a fully covered week.
+    val transition = from.zone.rules.nextTransition(from.toInstant())
+    if (transition != null && !transition.instant.isAfter(through.toInstant())) {
+        val allDay = TimeWindow(0, MINUTES_PER_DAY)
+        return (1..7).all { days[it] == allDay }
+    }
+
+    // Only a window end can introduce a gap. Check yesterday's spillover and at most
+    // one weekly cycle. A fixed offset keeps midnight arithmetic local to this interval.
+    val midnight = from.toLocalDate().atStartOfDay(from.offset)
+    for (offset in -1L..7L) {
+        val day = midnight.plusDays(offset)
+        if (day.isAfter(through)) break
+        val window = days[day.dayOfWeek.value]?.takeIf { it.isValid() } ?: continue
+        val overnight = if (window.startMinute > window.endMinute) MINUTES_PER_DAY else 0
+        val end = day.plusMinutes((overnight + window.endMinute).toLong())
+        if (end.isAfter(from) && !end.isAfter(through) && !isActiveAt(end)) return false
+    }
+    return true
+}
+
 /**
  * The next moment after [from] when a window of this schedule opens, or null when it never does
  * (an empty week, or only invalid windows). Null schedules are always on and never "start".
