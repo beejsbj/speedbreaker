@@ -48,8 +48,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -59,6 +61,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.LocalView
@@ -121,10 +124,6 @@ internal fun BreakerOverlay(
         totalMs = breathTotalMs,
     )
 
-    // A delayed frame can reveal both gates together, even on a longer breath.
-    // Remember what first appeared at unlock for this breaker, across layout changes.
-    val unlockedTogether = remember(moment.unlocked) { moment.breathComplete }
-
     SpeedbreakerTheme {
         Surface(
             color = MaterialTheme.colorScheme.background,
@@ -163,14 +162,32 @@ internal fun BreakerOverlay(
                 } else {
                     Stacked(maxHeight, header, breath, choices)
                 }
-                // Keep each milestone in its own fixed leaf outside the scroll. TalkBack can
-                // rate-limit repeated updates from the same node, even at different gates.
-                Column {
-                    if (moment.totalMs > HARD_LOCK_MS) BreathStatus(moment.choiceStatus(unlockedTogether))
-                    BreathStatus(moment.continueStatus(unlockedTogether))
-                }
+                BreathStatuses(moment)
             }
         }
+    }
+}
+
+@Composable
+private fun BreathStatuses(moment: BreathMoment) {
+    // Compose compares only nodes present in both accessibility snapshots. Place empty
+    // leaves first, then post behind the initial semantics check, even on a late attach.
+    val view = LocalView.current
+    var ready by remember(view) { mutableStateOf(false) }
+    val unlocked = ready && moment.unlocked
+    val unlockedTogether = remember(unlocked) { moment.breathComplete }
+    Column(Modifier.onGloballyPositioned { if (!ready) view.post { ready = true } }) {
+        // Separate sources avoid rate-limiting the next gate. Keep the first readable if
+        // already focused, but skip it when both gates became available together.
+        if (moment.totalMs > HARD_LOCK_MS) {
+            BreathStatus(if (unlocked && !unlockedTogether) "Choices are available." else null)
+        }
+        // The completion message stands alone if earlier speech is still queued.
+        BreathStatus(
+            if (unlocked && moment.breathComplete) {
+                "Breath complete. Choices are available, including Continue."
+            } else null,
+        )
     }
 }
 
@@ -194,16 +211,6 @@ private data class BreathMoment(
 ) {
     val breathComplete: Boolean get() = breathRemainingMs == 0L
     val inhaling: Boolean get() = (elapsedMs / BREATH_HALF_MS) % 2 == 0L
-
-    // Keep this true and readable after completion, even when accessibility focus rests here.
-    fun choiceStatus(unlockedTogether: Boolean): String? =
-        if (unlocked && !unlockedTogether) "Choices are available." else null
-
-    fun continueStatus(unlockedTogether: Boolean): String? = when {
-        !unlocked || !breathComplete -> null
-        unlockedTogether -> "Breath complete. Choices are available, including Continue."
-        else -> "Breath complete. Continue is available."
-    }
 }
 
 private data class OverlayLayout(
