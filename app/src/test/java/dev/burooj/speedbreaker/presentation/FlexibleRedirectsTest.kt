@@ -111,7 +111,7 @@ class FlexibleRedirectsTest {
             }
         }
         compose.onNodeWithText("Leave").assertIsDisplayed().assertIsEnabled()
-        compose.onNodeWithText("Continue in 4s").assertIsNotEnabled()
+        compose.assertContinueCountdown("Continue in 4s")
         if (count == 0) compose.onNodeWithText("OR GO TO").assertDoesNotExist()
         else compose.onNodeWithText("OR GO TO").assertIsDisplayed()
         for (app in destinations) {

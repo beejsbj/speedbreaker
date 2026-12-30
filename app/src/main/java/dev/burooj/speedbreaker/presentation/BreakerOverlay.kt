@@ -49,6 +49,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -60,6 +61,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -68,6 +70,8 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -131,7 +135,6 @@ internal fun BreakerOverlay(
                         targetLabel = targetLabel,
                         trigger = breaker.trigger,
                         unlocked = moment.unlocked,
-                        choiceStatus = moment.choiceStatus,
                         pauseTokensLeft = pauseTokensLeft,
                         pauseResetLabel = pauseResetLabel,
                         pauseAvailable = pauseAvailable,
@@ -157,6 +160,14 @@ internal fun BreakerOverlay(
                 } else {
                     Stacked(maxHeight, header, breath, choices)
                 }
+                // A separate leaf in the side padding stays exposed when the header scrolls
+                // offscreen. Putting the live region on the parent can read its whole subtree.
+                Spacer(
+                    Modifier.size(16.dp).semantics {
+                        liveRegion = LiveRegionMode.Polite
+                        moment.choiceStatus?.let { stateDescription = it }
+                    },
+                )
             }
         }
     }
@@ -257,7 +268,6 @@ private fun OverlayHeader(
     targetLabel: String,
     trigger: Trigger,
     unlocked: Boolean,
-    choiceStatus: String?,
     pauseTokensLeft: Int,
     pauseResetLabel: String,
     pauseAvailable: Boolean,
@@ -274,11 +284,7 @@ private fun OverlayHeader(
                 text = if (trigger == Trigger.OPENING) "Opening" else "Checking in",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                // Keep the live region on a persistent label, separate from the orb's countdown.
-                modifier = Modifier.padding(top = 2.dp).semantics {
-                    liveRegion = LiveRegionMode.Polite
-                    if (choiceStatus != null) stateDescription = choiceStatus
-                },
+                modifier = Modifier.padding(top = 2.dp),
             )
         }
         if (unlocked) {
@@ -337,6 +343,8 @@ private fun BreathColumn(moment: BreathMoment, layout: OverlayLayout, motionEnab
         animationSpec = Motion.orSnap(motionEnabled, Motion.spatialSlow()),
         label = "orb size",
     )
+    val view = LocalView.current
+    val remainingMs by rememberUpdatedState(moment.breathRemainingMs)
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         BreathOrb(
             size = orbSize,
@@ -347,10 +355,13 @@ private fun BreathColumn(moment: BreathMoment, layout: OverlayLayout, motionEnab
             breathComplete = moment.breathComplete,
             motionEnabled = motionEnabled,
             modifier = Modifier.semantics {
-                contentDescription = if (moment.breathComplete) {
-                    "Breath complete"
-                } else {
-                    "Breathing. ${secondsLabel(moment.breathRemainingMs)} remaining"
+                contentDescription = "Breath timer"
+                onClick(label = "Check remaining time") {
+                    // Only an explicit request gets a one-shot reply. Don't leave a stale
+                    // snapshot on the orb or update the focused node on each tick.
+                    @Suppress("DEPRECATION")
+                    view.announceForAccessibility(remainingTimeMessage(remainingMs))
+                    true
                 }
             },
         )
@@ -514,8 +525,9 @@ private fun Choices(
                     text = if (moment.breathComplete) {
                         "Continue"
                     } else {
-                        "Continue in ${secondsLabel(moment.breathRemainingMs)}"
+                        "Continue in ${remainingSeconds(moment.breathRemainingMs)}s"
                     },
+                    spokenLabel = "Continue",
                     enabled = moment.breathComplete,
                     onClick = { onChoice(Choice.Continue) },
                     modifier = Modifier.weight(1f),
@@ -541,6 +553,7 @@ private fun ChoiceButton(
     enabled: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    spokenLabel: String = text,
 ) {
     val interaction = remember { MutableInteractionSource() }
     Button(
@@ -560,6 +573,8 @@ private fun ChoiceButton(
     ) {
         Text(
             text = text,
+            // Focus on the disabled button also hears changes to the child Text.
+            modifier = Modifier.semantics { this.text = AnnotatedString(spokenLabel) },
             style = MaterialTheme.typography.labelLarge,
             textAlign = TextAlign.Center,
             maxLines = 2,
@@ -688,8 +703,15 @@ private fun stillSwell(elapsedMs: Long): Float {
 internal fun breathProgress(startedElapsedMs: Long, nowElapsedMs: Long, totalMs: Long): Float =
     if (totalMs <= 0L) 1f else ((nowElapsedMs - startedElapsedMs).toFloat() / totalMs).coerceIn(0f, 1f)
 
-private fun secondsLabel(milliseconds: Long): String =
-    ceil(milliseconds / 1_000.0).toInt().coerceAtLeast(0).let { "${it}s" }
+private fun remainingSeconds(milliseconds: Long): Int =
+    ceil(milliseconds / 1_000.0).toInt().coerceAtLeast(0)
+
+private fun remainingTimeMessage(milliseconds: Long): String =
+    when (val seconds = remainingSeconds(milliseconds)) {
+        0 -> "Breath complete"
+        1 -> "1 second remaining"
+        else -> "$seconds seconds remaining"
+    }
 
 private val BreathEasing = CubicBezierEasing(0.37f, 0f, 0.63f, 1f)
 private const val BREATH_HALF_MS = 4_000L

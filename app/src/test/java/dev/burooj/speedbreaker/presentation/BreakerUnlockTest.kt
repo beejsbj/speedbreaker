@@ -3,7 +3,6 @@ package dev.burooj.speedbreaker.presentation
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import dev.burooj.speedbreaker.enforcement.Breaker
@@ -53,7 +52,7 @@ class BreakerUnlockTest {
         if (breathSeconds == 8) {
             compose.onNodeWithText("Continue").assertIsDisplayed().assertIsEnabled()
         } else {
-            compose.onNodeWithText("Continue in 4s").assertIsNotEnabled()
+            compose.assertContinueCountdown("Continue in 4s")
             compose.runOnUiThread { now.value = 12_000L }
             compose.mainClock.advanceTimeByFrame()
             compose.onNodeWithText("Continue").assertIsDisplayed().assertIsEnabled()
