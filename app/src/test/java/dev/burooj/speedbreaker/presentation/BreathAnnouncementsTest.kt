@@ -53,6 +53,7 @@ class BreathAnnouncementsTest {
     private val redirects = mutableStateOf(emptyList<RedirectDestination>())
     private val replies = mutableListOf<String>()
     private val descriptions = mutableListOf<String>()
+    private var textChanges = 0
     private lateinit var view: View
     private val provider get() = checkNotNull(view.accessibilityNodeProvider)
 
@@ -62,6 +63,8 @@ class BreathAnnouncementsTest {
     @Test fun checkInMinimum() = checkStatus(Trigger.CONTINUOUS, 8)
     @Test fun checkInDefault() = checkStatus(Trigger.CONTINUOUS, 12)
     @Test fun checkInLong() = checkStatus(Trigger.CONTINUOUS, 30)
+    @Test fun delayedOpening() = checkDelayedUnlock(Trigger.OPENING, 12)
+    @Test fun delayedCheckIn() = checkDelayedUnlock(Trigger.CONTINUOUS, 30)
     @Test fun scrolledOpening() = checkScrolled(Trigger.OPENING, 12)
     @Test fun scrolledCheckIn() = checkScrolled(Trigger.CONTINUOUS, 30)
 
@@ -94,6 +97,9 @@ class BreathAnnouncementsTest {
                 override fun onRequestSendAccessibilityEvent(
                     host: ViewGroup, child: View, event: AccessibilityEvent,
                 ): Boolean {
+                    if (event.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED ||
+                        event.contentChangeTypes and AccessibilityEvent.CONTENT_CHANGE_TYPE_TEXT != 0
+                    ) textChanges++
                     if (event.eventType == AccessibilityEvent.TYPE_ANNOUNCEMENT) {
                         replies += event.text.single().toString()
                     } else if (event.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED &&
@@ -166,11 +172,11 @@ class BreathAnnouncementsTest {
         compose.onNodeWithText("Leave").assertDoesNotExist()
         compose.onNodeWithText("Continue").assertDoesNotExist()
 
-        val unlocked = listOf("Choices are available. Continue unlocks when the breath ends.", null)
+        val unlocked = listOf("Choices are available.", null)
         val complete = if (seconds == 8) {
             listOf("Breath complete. Choices are available, including Continue.")
         } else {
-            listOf(null, "Breath complete. Continue is available.")
+            listOf("Choices are available.", "Breath complete. Continue is available.")
         }
         checkAt(8_000, if (seconds == 8) complete else unlocked)
         compose.onNodeWithText("Leave").assertIsEnabled()
@@ -191,14 +197,51 @@ class BreathAnnouncementsTest {
         }
         compose.onNodeWithText("Continue").assertIsEnabled()
         checkAt(duration + 1_000, complete)
-        val updates = if (seconds == 8) complete else unlocked + complete
-        assertEquals(updates.filterNotNull(), descriptions)
+        assertEquals(complete, descriptions)
         val earlier = if (seconds == 8) listOf(first) else listOf(first, "1 second remaining")
         // TalkBack may coalesce identical speech. Each explicit request still gets one event.
         request()
         assertEquals(earlier + "Breath complete", replies)
         request()
         assertEquals(earlier + listOf("Breath complete", "Breath complete"), replies)
+    }
+
+    @Test fun disabledContinueKeepsFocusWithoutSpeakingTheVisualCountdown() {
+        now.value = start + 8_000
+        show(Trigger.OPENING, 12)
+        val button = compose.onNodeWithText("Continue").fetchSemanticsNode().id
+        compose.runOnIdle {
+            assertTrue(provider.performAction(button, AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null))
+            textChanges = 0
+        }
+        for (remaining in 3 downTo 1) {
+            compose.runOnIdle { now.value = start + (12 - remaining) * 1_000L }
+            compose.assertContinueCountdown("Continue in ${remaining}s")
+            compose.runOnIdle {
+                assertTrue(checkNotNull(provider.createAccessibilityNodeInfo(button)).isAccessibilityFocused)
+                assertEquals(0, textChanges)
+                assertTrue(descriptions.isEmpty() && replies.isEmpty())
+            }
+        }
+    }
+
+    private fun checkDelayedUnlock(trigger: Trigger, seconds: Int) {
+        now.value = start + 7_999
+        show(trigger, seconds)
+        val regions = regionIds()
+        checkRegions(regions, listOf(null, null))
+        compose.onNodeWithText("Leave").assertDoesNotExist()
+        compose.onNodeWithText("Continue").assertDoesNotExist()
+
+        val combined = "Breath complete. Choices are available, including Continue."
+        for (delay in listOf(1L, 1_000L)) {
+            compose.runOnIdle { now.value = start + seconds * 1_000L + delay }
+            checkRegions(regions, listOf(null, combined))
+            assertEquals(listOf(combined), descriptions)
+        }
+        compose.onNodeWithText("Leave").assertIsEnabled()
+        compose.onNodeWithText("Continue").assertIsEnabled()
+        assertTrue(replies.isEmpty())
     }
 
     private fun checkScrolled(trigger: Trigger, seconds: Int) {
@@ -217,10 +260,16 @@ class BreathAnnouncementsTest {
         compose.runOnIdle { redirects.value = destinations }
         assertNotEquals(oldId, notes.performScrollTo().assertIsDisplayed().fetchSemanticsNode().id)
         header.assertIsNotDisplayed()
-        checkRegions(regions, listOf("Choices are available. Continue unlocks when the breath ends.", null))
+        checkRegions(regions, listOf("Choices are available.", null))
+        compose.runOnIdle {
+            assertTrue(provider.performAction(regions.first(), AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null))
+        }
         compose.runOnIdle { now.value = start + seconds * 1_000L }
         header.assertIsNotDisplayed()
-        checkRegions(regions, listOf(null, "Breath complete. Continue is available."))
+        checkRegions(regions, listOf("Choices are available.", "Breath complete. Continue is available."))
+        compose.runOnIdle {
+            assertTrue(checkNotNull(provider.createAccessibilityNodeInfo(regions.first())).isAccessibilityFocused)
+        }
         assertEquals(listOf("Breath complete. Continue is available."), descriptions)
         compose.onNodeWithText("Continue").performScrollTo().assertIsDisplayed().assertIsEnabled()
         assertTrue(replies.isEmpty())

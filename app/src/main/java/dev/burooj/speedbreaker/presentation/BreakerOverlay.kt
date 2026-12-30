@@ -121,6 +121,10 @@ internal fun BreakerOverlay(
         totalMs = breathTotalMs,
     )
 
+    // A delayed frame can reveal both gates together, even on a longer breath.
+    // Remember what first appeared at unlock for this breaker, across layout changes.
+    val unlockedTogether = remember(moment.unlocked) { moment.breathComplete }
+
     SpeedbreakerTheme {
         Surface(
             color = MaterialTheme.colorScheme.background,
@@ -162,8 +166,8 @@ internal fun BreakerOverlay(
                 // Keep each milestone in its own fixed leaf outside the scroll. TalkBack can
                 // rate-limit repeated updates from the same node, even at different gates.
                 Column {
-                    if (moment.totalMs > HARD_LOCK_MS) BreathStatus(moment.choiceStatus)
-                    BreathStatus(moment.continueStatus)
+                    if (moment.totalMs > HARD_LOCK_MS) BreathStatus(moment.choiceStatus(unlockedTogether))
+                    BreathStatus(moment.continueStatus(unlockedTogether))
                 }
             }
         }
@@ -175,7 +179,6 @@ private fun BreathStatus(message: String?) {
     Spacer(
         Modifier.size(16.dp).semantics {
             liveRegion = LiveRegionMode.Polite
-            // Only the current status is readable. Idle leaves are silent during exploration.
             if (message != null) contentDescription = message
         },
     )
@@ -191,12 +194,14 @@ private data class BreathMoment(
 ) {
     val breathComplete: Boolean get() = breathRemainingMs == 0L
     val inhaling: Boolean get() = (elapsedMs / BREATH_HALF_MS) % 2 == 0L
-    val choiceStatus: String? get() = if (unlocked && !breathComplete) {
-        "Choices are available. Continue unlocks when the breath ends."
-    } else null
-    val continueStatus: String? get() = when {
+
+    // Keep this true and readable after completion, even when accessibility focus rests here.
+    fun choiceStatus(unlockedTogether: Boolean): String? =
+        if (unlocked && !unlockedTogether) "Choices are available." else null
+
+    fun continueStatus(unlockedTogether: Boolean): String? = when {
         !unlocked || !breathComplete -> null
-        totalMs == HARD_LOCK_MS -> "Breath complete. Choices are available, including Continue."
+        unlockedTogether -> "Breath complete. Choices are available, including Continue."
         else -> "Breath complete. Continue is available."
     }
 }
@@ -584,7 +589,9 @@ private fun ChoiceButton(
         Text(
             text = text,
             // Focus on the disabled button also hears changes to the child Text.
-            modifier = Modifier.semantics { this.text = AnnotatedString(spokenLabel) },
+            modifier = if (spokenLabel == text) Modifier else Modifier.semantics {
+                this.text = AnnotatedString(spokenLabel)
+            },
             style = MaterialTheme.typography.labelLarge,
             textAlign = TextAlign.Center,
             maxLines = 2,
