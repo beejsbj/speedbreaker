@@ -106,7 +106,7 @@ internal fun RedirectPickerScreen(
         onBack = onBack,
         footer = {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                QuietAction("Clear", onClick = { onSave(emptyList()) }, enabled = initial.isNotEmpty())
+                QuietAction("Clear", onClick = { draft = emptyList() }, enabled = draft.isNotEmpty())
                 PrimaryAction(
                     text = "Save",
                     onClick = { onSave(draft) },

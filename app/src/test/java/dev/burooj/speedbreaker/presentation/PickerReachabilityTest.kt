@@ -10,6 +10,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasScrollToIndexAction
@@ -28,6 +29,8 @@ import dev.burooj.speedbreaker.presentation.components.AppCatalog
 import dev.burooj.speedbreaker.presentation.components.LocalAppCatalog
 import dev.burooj.speedbreaker.presentation.theme.SpeedbreakerTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -76,13 +79,12 @@ class PickerReachabilityTest {
     fun redirectResultAndFixedFooterStayUsableWithLargeTextInShortLandscape() {
         val initial = apps.take(3).map { it.packageName }
         var saved: List<String>? = null
-        var wentBack = false
         setPickerContent {
             RedirectPickerScreen(
                 title = "Detours for this app",
                 apps = apps,
                 initial = initial,
-                onBack = { wentBack = true },
+                onBack = {},
                 onSave = { saved = it },
             )
         }
@@ -99,10 +101,64 @@ class PickerReachabilityTest {
             .assertIsDisplayed().assertIsOff().performClick().assertIsOn()
         compose.onNodeWithText("Save").assertIsDisplayed().assertIsEnabled().performClick()
         compose.runOnIdle { assertEquals(initial + apps.last().packageName, saved) }
-        compose.onNodeWithText("Clear").assertIsDisplayed().performClick()
-        compose.runOnIdle { assertEquals(emptyList<String>(), saved) }
+    }
+
+    @Test
+    fun clearingPopulatedDetoursThenGoingBackDoesNotSave() {
+        val initial = apps.take(3).map { it.packageName }
+        var saved: List<String>? = null
+        var wentBack = false
+        setPickerContent {
+            RedirectPickerScreen(
+                title = "Detours",
+                apps = apps,
+                initial = initial,
+                onBack = { wentBack = true },
+                onSave = { saved = it },
+            )
+        }
+
+        val row = hasText(apps.last().label) and isToggleable()
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(row)
+        compose.onNode(row).performClick().assertIsOn()
+        compose.onNodeWithText("Clear").assertIsDisplayed().performClick().assertIsNotEnabled()
+        compose.onNode(row).assertIsOff()
+        val originalRow = hasText(apps.first().label) and isToggleable()
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(originalRow)
+        compose.onNode(originalRow).assertIsOff()
+        compose.runOnIdle {
+            assertFalse(wentBack)
+            assertNull(saved)
+        }
         compose.onNodeWithContentDescription("Back").assertIsDisplayed().performClick()
-        compose.runOnIdle { assertTrue(wentBack) }
+        compose.runOnIdle {
+            assertTrue(wentBack)
+            assertNull(saved)
+        }
+    }
+
+    @Test
+    fun initiallyEmptyDetoursCanBeClearedAfterASelectionAndSavedAsEmpty() {
+        var saved: List<String>? = null
+        setPickerContent {
+            RedirectPickerScreen(
+                title = "Detours for this app",
+                apps = apps,
+                initial = emptyList(),
+                onBack = {},
+                onSave = { saved = it },
+            )
+        }
+
+        compose.onNodeWithText("Clear").assertIsNotEnabled()
+        val row = hasText(apps.first().label) and isToggleable()
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(row)
+        compose.onNode(row).performClick().assertIsOn()
+        compose.onNodeWithText("Clear").assertIsEnabled().performClick().assertIsNotEnabled()
+        compose.onNode(row).assertIsOff()
+        compose.runOnIdle { assertNull(saved) }
+        compose.onNodeWithText("Save").assertIsEnabled().performClick()
+        compose.runOnIdle { assertEquals(emptyList<String>(), saved) }
     }
 
     private fun setPickerContent(content: @Composable () -> Unit) {
