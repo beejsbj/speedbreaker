@@ -116,6 +116,10 @@ class HomeStatusTest {
         val hours = WeeklySchedule(mapOf(7 to TimeWindow(150, 180))) // 02:30–03:00, end exclusive
         val followingSunday = LocalDateTime.of(2026, 3, 15, 2, 30).atZone(zone)
         assertEquals(followingSunday, hours.nextStartAfter(afterLastWindow))
+        val home = status(settings(AppPolicy(), schedule = hours), afterLastWindow.toInstant().toEpochMilli(), true)
+        assertEquals("Resting until Sun 15 Mar 02:30", home.pillText)
+        assertEquals("Speedbreaker is on, resting until Sun 15 Mar 02:30", home.description)
+        assertEquals("app.0’s active hours start Sun 15 Mar at 02:30. Open it then for your first breath.", home.firstBreath)
     }
 
     @Test
@@ -125,6 +129,18 @@ class HomeStatusTest {
         val later = WeeklySchedule(mapOf(7 to TimeWindow(150, 180)))
         val targets = settings(AppPolicy(schedule = later), AppPolicy(schedule = repeated))
         assertEquals(second.plusMinutes(15), repeated.nextStartAfter(second))
+        val first = second.withEarlierOffsetAtOverlap()
+        val upcoming = status(targets, first.toInstant().toEpochMilli(), use24Hour = true)
+        assertEquals("Resting until 01:30 before the clocks go back", upcoming.pillText)
+        val beforeRollback = first.plusMinutes(35)
+        val short = WeeklySchedule(mapOf(7 to TimeWindow(90, 105)))
+        val before = status(settings(AppPolicy(schedule = short)), beforeRollback.toInstant().toEpochMilli(), true)
+        assertEquals("Resting until 01:30 after the clocks go back", before.pillText)
+        assertEquals("Speedbreaker is on, resting until 01:30 after the clocks go back", before.description)
+        assertEquals(
+            "app.0’s active hours start at 01:30 after the clocks go back. Open it then for your first breath.",
+            before.firstBreath,
+        )
         val resting = status(targets, second.toInstant().toEpochMilli(), use24Hour = true)
         assertEquals("app.1’s active hours start at 01:30. Open it then for your first breath.", resting.firstBreath)
     }

@@ -5,6 +5,8 @@ import dev.burooj.speedbreaker.model.isActiveAt
 import dev.burooj.speedbreaker.model.nextStartAfter
 import java.time.Instant
 import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 /** Home shows this only once the service is ready and at least one app has been chosen. */
 internal sealed class HomeSchedule(
@@ -59,8 +61,19 @@ internal fun homeSchedule(
     val (app, next) = schedules.mapNotNull { (app, schedule) ->
         schedule.nextStartAfter(now)?.let { app to it }
     }.minByOrNull { it.second.toInstant() } ?: return HomeSchedule.NoActiveDays(settings)
-    val time = formatMinute(next.hour * 60 + next.minute, use24Hour)
-    val day = if (next.toLocalDate() == now.toLocalDate()) "" else "${WEEKDAY_NAMES[next.dayOfWeek.value - 1]} "
+    val clock = formatMinute(next.hour * 60 + next.minute, use24Hour)
+    val time = when {
+        next.withLaterOffsetAtOverlap() != next -> "$clock before the clocks go back"
+        next.withEarlierOffsetAtOverlap() != next && now.offset != next.offset -> "$clock after the clocks go back"
+        else -> clock
+    }
+    val today = now.toLocalDate()
+    val day = when {
+        next.toLocalDate() == today -> ""
+        // A clock jump can skip this week's entire window.
+        next.toLocalDate() >= today.plusWeeks(1) -> next.format(DateTimeFormatter.ofPattern("EEE d MMM", Locale.getDefault())) + " "
+        else -> "${WEEKDAY_NAMES[next.dayOfWeek.value - 1]} "
+    }
     return HomeSchedule.Resting(until = "$day$time", starts = "${day}at $time", appLabel = label(app))
 }
 
