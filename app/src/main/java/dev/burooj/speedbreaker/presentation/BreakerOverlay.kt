@@ -69,7 +69,6 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextAlign
@@ -160,17 +159,26 @@ internal fun BreakerOverlay(
                 } else {
                     Stacked(maxHeight, header, breath, choices)
                 }
-                // A separate leaf in the side padding stays exposed when the header scrolls
-                // offscreen. Putting the live region on the parent can read its whole subtree.
-                Spacer(
-                    Modifier.size(16.dp).semantics {
-                        liveRegion = LiveRegionMode.Polite
-                        moment.choiceStatus?.let { stateDescription = it }
-                    },
-                )
+                // Keep each milestone in its own fixed leaf outside the scroll. TalkBack can
+                // rate-limit repeated updates from the same node, even at different gates.
+                Column {
+                    if (moment.totalMs > HARD_LOCK_MS) BreathStatus(moment.choiceStatus)
+                    BreathStatus(moment.continueStatus)
+                }
             }
         }
     }
+}
+
+@Composable
+private fun BreathStatus(message: String?) {
+    Spacer(
+        Modifier.size(16.dp).semantics {
+            liveRegion = LiveRegionMode.Polite
+            // Only the current status is readable. Idle leaves are silent during exploration.
+            if (message != null) contentDescription = message
+        },
+    )
 }
 
 private data class BreathMoment(
@@ -183,9 +191,11 @@ private data class BreathMoment(
 ) {
     val breathComplete: Boolean get() = breathRemainingMs == 0L
     val inhaling: Boolean get() = (elapsedMs / BREATH_HALF_MS) % 2 == 0L
-    val choiceStatus: String? get() = when {
-        !unlocked -> null
-        !breathComplete -> "Choices are available. Continue unlocks when the breath ends."
+    val choiceStatus: String? get() = if (unlocked && !breathComplete) {
+        "Choices are available. Continue unlocks when the breath ends."
+    } else null
+    val continueStatus: String? get() = when {
+        !unlocked || !breathComplete -> null
         totalMs == HARD_LOCK_MS -> "Breath complete. Choices are available, including Continue."
         else -> "Breath complete. Continue is available."
     }

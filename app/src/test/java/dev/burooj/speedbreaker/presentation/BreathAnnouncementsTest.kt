@@ -1,5 +1,6 @@
 package dev.burooj.speedbreaker.presentation
 
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.view.View
 import android.view.ViewGroup
 import android.view.accessibility.AccessibilityEvent
@@ -37,6 +38,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
@@ -50,6 +52,7 @@ class BreathAnnouncementsTest {
     private val now = mutableStateOf(start)
     private val redirects = mutableStateOf(emptyList<RedirectDestination>())
     private val replies = mutableListOf<String>()
+    private val descriptions = mutableListOf<String>()
     private lateinit var view: View
     private val provider get() = checkNotNull(view.accessibilityNodeProvider)
 
@@ -63,6 +66,12 @@ class BreathAnnouncementsTest {
     @Test fun scrolledCheckIn() = checkScrolled(Trigger.CONTINUOUS, 30)
 
     private fun show(trigger: Trigger, seconds: Int, compact: Boolean = false) {
+        // Compose needs an enabled service when capturing the initial accessibility tree.
+        val app = RuntimeEnvironment.getApplication()
+        val manager = shadowOf(checkNotNull(app.getSystemService(AccessibilityManager::class.java)))
+        manager.setEnabledAccessibilityServiceList(listOf(AccessibilityServiceInfo()))
+        manager.setEnabled(true)
+        manager.setTouchExplorationEnabled(true)
         compose.setContent {
             view = LocalView.current
             Box(if (compact) Modifier.requiredSize(320.dp, 220.dp) else Modifier) {
@@ -80,16 +89,17 @@ class BreathAnnouncementsTest {
             }
         }
         compose.runOnIdle {
-            val manager = shadowOf(checkNotNull(view.context.getSystemService(AccessibilityManager::class.java)))
-            manager.setEnabled(true)
-            manager.setTouchExplorationEnabled(true)
-            // Capture the one-shot replies at the window boundary, before any speech service.
+            // Capture requests and automatic description changes before any speech service.
             (view.parent as ViewGroup).accessibilityDelegate = object : View.AccessibilityDelegate() {
                 override fun onRequestSendAccessibilityEvent(
                     host: ViewGroup, child: View, event: AccessibilityEvent,
                 ): Boolean {
                     if (event.eventType == AccessibilityEvent.TYPE_ANNOUNCEMENT) {
                         replies += event.text.single().toString()
+                    } else if (event.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED &&
+                        event.contentChangeTypes == AccessibilityEvent.CONTENT_CHANGE_TYPE_CONTENT_DESCRIPTION
+                    ) {
+                        descriptions += event.contentDescription.toString()
                     }
                     return super.onRequestSendAccessibilityEvent(host, child, event)
                 }
@@ -97,37 +107,43 @@ class BreathAnnouncementsTest {
         }
     }
 
-    private fun regionId() = compose.onNode(
+    private fun regionIds() = compose.onAllNodes(
         SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion),
         useUnmergedTree = true,
-    ).assertIsDisplayed().fetchSemanticsNode().id
+    ).fetchSemanticsNodes().map { it.id }
 
-    private fun checkRegion(id: Int, expected: String?) {
-        assertEquals(id, regionId())
+    private fun checkRegions(ids: List<Int>, expected: List<String?>) {
+        assertEquals(ids, regionIds())
+        assertEquals(expected.size, ids.distinct().size)
         compose.onNode(isFocused()).assertDoesNotExist()
         compose.runOnIdle {
             // The Android provider prunes clipped nodes even when the Compose query finds them.
-            val region = checkNotNull(provider.createAccessibilityNodeInfo(id))
-            assertEquals(View.ACCESSIBILITY_LIVE_REGION_POLITE, region.liveRegion)
-            assertEquals(0, region.childCount)
-            assertEquals(expected, region.stateDescription?.toString())
+            ids.forEachIndexed { index, id ->
+                val region = checkNotNull(provider.createAccessibilityNodeInfo(id))
+                assertEquals(View.ACCESSIBILITY_LIVE_REGION_POLITE, region.liveRegion)
+                assertEquals(0, region.childCount)
+                assertEquals(expected[index], region.contentDescription?.toString())
+                assertEquals(expected[index] != null, region.isScreenReaderFocusable)
+                assertNull(region.stateDescription)
+            }
         }
     }
 
     private fun checkStatus(trigger: Trigger, seconds: Int) {
         show(trigger, seconds)
         val duration = seconds * 1_000L
-        val region = regionId()
+        val regions = regionIds()
         val timer = compose.onNodeWithContentDescription("Breath timer").fetchSemanticsNode().id
-        checkRegion(region, null)
+        val locked = List(if (seconds == 8) 1 else 2) { null }
+        checkRegions(regions, locked)
         // Let several ticks pass before exploring the orb, then wait again before activating it.
         compose.runOnIdle { now.value = start + 3_000 }
         compose.runOnIdle {
             assertTrue(provider.performAction(timer, AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null))
         }
-        fun checkAt(elapsedMs: Long, expected: String?) {
+        fun checkAt(elapsedMs: Long, expected: List<String?>) {
             compose.runOnIdle { now.value = start + elapsedMs }
-            checkRegion(region, expected)
+            checkRegions(regions, expected)
             compose.runOnIdle {
                 val orb = checkNotNull(provider.createAccessibilityNodeInfo(timer))
                 assertTrue(orb.isAccessibilityFocused)
@@ -141,20 +157,20 @@ class BreathAnnouncementsTest {
         fun request() = compose.runOnIdle {
             assertTrue(provider.performAction(timer, AccessibilityNodeInfo.ACTION_CLICK, null))
         }
-        checkAt(6_001, null)
+        checkAt(6_001, locked)
         assertTrue(replies.isEmpty())
         request()
         val first = "${seconds - 6} seconds remaining"
         assertEquals(listOf(first), replies)
-        checkAt(7_999, null)
+        checkAt(7_999, locked)
         compose.onNodeWithText("Leave").assertDoesNotExist()
         compose.onNodeWithText("Continue").assertDoesNotExist()
 
-        val unlocked = "Choices are available. Continue unlocks when the breath ends."
+        val unlocked = listOf("Choices are available. Continue unlocks when the breath ends.", null)
         val complete = if (seconds == 8) {
-            "Breath complete. Choices are available, including Continue."
+            listOf("Breath complete. Choices are available, including Continue.")
         } else {
-            "Breath complete. Continue is available."
+            listOf(null, "Breath complete. Continue is available.")
         }
         checkAt(8_000, if (seconds == 8) complete else unlocked)
         compose.onNodeWithText("Leave").assertIsEnabled()
@@ -175,8 +191,14 @@ class BreathAnnouncementsTest {
         }
         compose.onNodeWithText("Continue").assertIsEnabled()
         checkAt(duration + 1_000, complete)
+        val updates = if (seconds == 8) complete else unlocked + complete
+        assertEquals(updates.filterNotNull(), descriptions)
+        val earlier = if (seconds == 8) listOf(first) else listOf(first, "1 second remaining")
+        // TalkBack may coalesce identical speech. Each explicit request still gets one event.
         request()
-        assertEquals("Breath complete", replies.last())
+        assertEquals(earlier + "Breath complete", replies)
+        request()
+        assertEquals(earlier + listOf("Breath complete", "Breath complete"), replies)
     }
 
     private fun checkScrolled(trigger: Trigger, seconds: Int) {
@@ -184,7 +206,7 @@ class BreathAnnouncementsTest {
         redirects.value = destinations
         now.value = start + 8_000
         show(trigger, seconds, compact = true)
-        val region = regionId()
+        val regions = regionIds()
         val header = compose.onNodeWithText(if (trigger == Trigger.OPENING) "Opening" else "Checking in")
         val notes = compose.onNodeWithText("Notes")
         val oldId = notes.performScrollTo().assertIsDisplayed().fetchSemanticsNode().id
@@ -195,10 +217,11 @@ class BreathAnnouncementsTest {
         compose.runOnIdle { redirects.value = destinations }
         assertNotEquals(oldId, notes.performScrollTo().assertIsDisplayed().fetchSemanticsNode().id)
         header.assertIsNotDisplayed()
-        checkRegion(region, "Choices are available. Continue unlocks when the breath ends.")
+        checkRegions(regions, listOf("Choices are available. Continue unlocks when the breath ends.", null))
         compose.runOnIdle { now.value = start + seconds * 1_000L }
         header.assertIsNotDisplayed()
-        checkRegion(region, "Breath complete. Continue is available.")
+        checkRegions(regions, listOf(null, "Breath complete. Continue is available."))
+        assertEquals(listOf("Breath complete. Continue is available."), descriptions)
         compose.onNodeWithText("Continue").performScrollTo().assertIsDisplayed().assertIsEnabled()
         assertTrue(replies.isEmpty())
     }
