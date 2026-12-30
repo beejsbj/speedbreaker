@@ -1,5 +1,6 @@
 """The local release path must enforce the CI policy before it can ask for a credential."""
 import importlib.util
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -47,6 +48,10 @@ class ReleaseSourceTest(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name)
         self.enterContext(patch.object(release, "ROOT", self.root))
+        # Hooks can export an absolute index or worktree outside this temporary repo.
+        env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
+        self.enterContext(patch.dict(os.environ, env, clear=True))
         release.run(["git", "init", "-q"])
         for name in ("gradlew", "gradlew.bat"):
             (self.root / name).write_text("original")
