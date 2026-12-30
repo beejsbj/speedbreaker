@@ -322,10 +322,8 @@ internal fun HomeScreen(
             BreathedHeader(
                 stats = stats,
                 today = today,
-                appCount = appCount,
-                restingUntil = restingUntil(settings, nowEpochMs, zone, use24Hour),
+                schedule = homeSchedule(settings, nowEpochMs, zone, use24Hour, catalog::label),
                 notificationsAllowed = notificationsAllowed,
-                firstAppLabel = settings.apps.keys.singleOrNull()?.let(catalog::label),
                 onShowApps = { scope.launch { appsSection.bringIntoView() } },
             )
             // Nothing has been chosen before the first breath, so the card waits for one.

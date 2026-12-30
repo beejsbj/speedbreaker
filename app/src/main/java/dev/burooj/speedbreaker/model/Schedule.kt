@@ -1,6 +1,5 @@
 package dev.burooj.speedbreaker.model
 
-import java.time.LocalTime
 import java.time.ZonedDateTime
 
 internal const val MINUTES_PER_HOUR = 60
@@ -39,12 +38,21 @@ internal fun WeeklySchedule?.isActiveAt(local: ZonedDateTime): Boolean {
  * (an empty week, or only invalid windows). Null schedules are always on and never "start".
  */
 internal fun WeeklySchedule?.nextStartAfter(from: ZonedDateTime): ZonedDateTime? {
-    if (this == null) return null
-    for (offset in 0L..7L) {
+    if (this == null || days.isEmpty()) return null
+    val rules = from.zone.rules
+    // A clock jump can enter an already-started interval, in either direction.
+    val clockStart = rules.nextTransition(from.toInstant())?.instant?.atZone(from.zone)
+        ?.takeIf { isActiveAt(it) && !isActiveAt(it.minusNanos(1)) }
+    // A gap can skip a whole window, so allow its next weekly occurrence too.
+    for (offset in 0L..14L) {
         val date = from.toLocalDate().plusDays(offset)
         val window = days[date.dayOfWeek.value]?.takeIf { it.isValid() } ?: continue
-        val start = ZonedDateTime.of(date, LocalTime.of(window.startMinute / MINUTES_PER_HOUR, window.startMinute % MINUTES_PER_HOUR), from.zone)
-        if (start.isAfter(from)) return start
+        val requested = date.atStartOfDay().plusMinutes(window.startMinute.toLong())
+        // No offsets in a gap. In a repeated hour, consider both occurrences in time order.
+        for (zoneOffset in rules.getValidOffsets(requested)) {
+            val start = ZonedDateTime.ofStrict(requested, zoneOffset, from.zone)
+            if (start.isAfter(from)) return if (clockStart != null && clockStart.isBefore(start)) clockStart else start
+        }
     }
-    return null
+    return clockStart
 }

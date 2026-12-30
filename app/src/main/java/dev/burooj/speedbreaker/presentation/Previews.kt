@@ -147,6 +147,12 @@ internal val Gallery: List<GallerySpec> = listOf(
     GallerySpec("settings-22-home-choices-not-counted-yet") {
         Screen { HomeSample(Protection.On, SampleSettings, withBreaths = true, withChoices = false) }
     },
+    GallerySpec("settings-23-home-no-active-days", fontScale = 1.6f) {
+        Screen { HomeSample(Protection.On, OnlyInstagram.copy(schedule = WeeklySchedule())) }
+    },
+    GallerySpec("settings-24-home-first-breath-resting", landscape = true) {
+        Screen { HomeSample(Protection.On, OnlyInstagram, now = RestingNow) }
+    },
     GallerySpec("stats-01-your-breaths", heightDp = 1500) { Screen { StatsSample() } },
     GallerySpec("stats-02-your-breaths-not-counted-yet", heightDp = 1500) {
         Screen { StatsSample(choices = BreathChoices()) }
