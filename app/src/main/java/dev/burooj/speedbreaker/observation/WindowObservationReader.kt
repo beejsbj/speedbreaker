@@ -41,11 +41,14 @@ internal fun shouldRecordWindowTypes(eventType: Int, windowChanges: Int, sdkInt:
     return sdkInt < 28 || windowChanges and AccessibilityEvent.WINDOWS_CHANGE_ADDED != 0
 }
 
+/** A package has a PiP identity only when its sole application window is unambiguous. */
+internal data class VisibleWindows(val packages: Set<String>, val pipOnly: Map<String, Int>)
+
 /** Reads every sighted-user-interactive application window, including PiP and split screen. */
 internal class WindowObservationReader(
     private val service: AccessibilityService,
 ) {
-    private var lastNonEmpty: Set<String> = emptySet()
+    private var lastNonEmpty = EMPTY_WINDOWS
     private var lastNonEmptyElapsedMs: Long = 0L
     private val typeHistory = WindowTypeHistory()
 
@@ -59,29 +62,50 @@ internal class WindowObservationReader(
         typeHistory.record(service.windows.associate { it.id to it.type }, nowElapsedMs)
     }
 
-    fun visiblePackages(nowElapsedMs: Long): Set<String> {
-        val packages = buildSet {
-            service.windows.forEach { window ->
-                if (window.type != AccessibilityWindowInfo.TYPE_APPLICATION) return@forEach
-                window.root?.packageName?.toString()?.let(::add)
+    /** A pre-lock snapshot must never supply the first visible window after unlock. */
+    fun clearWindowCache() {
+        lastNonEmpty = EMPTY_WINDOWS
+        lastNonEmptyElapsedMs = 0L
+    }
+
+    fun visibleWindows(nowElapsedMs: Long): VisibleWindows {
+        val packages = mutableSetOf<String>()
+        val pipOnly = mutableMapOf<String, Int>()
+        val ids = mutableSetOf<Int>()
+        var ambiguous = false
+        for (window in service.windows) {
+            if (window.type != AccessibilityWindowInfo.TYPE_APPLICATION) continue
+            val packageName = window.root?.packageName?.toString()
+            if (packageName.isNullOrBlank()) {
+                // The unreadable window could be a normal window of any PiP package.
+                ambiguous = true
+                continue
+            }
+            val id = window.id
+            if (id >= 0 && !ids.add(id)) ambiguous = true
+            if (!packages.add(packageName)) {
+                pipOnly.remove(packageName)
+            } else if (id >= 0 && window.isInPictureInPictureMode) {
+                pipOnly[packageName] = id
             }
         }
         if (packages.isNotEmpty()) {
-            lastNonEmpty = packages
+            lastNonEmpty = VisibleWindows(packages, if (ambiguous) emptyMap() else pipOnly)
             lastNonEmptyElapsedMs = nowElapsedMs
-            return packages
+            return lastNonEmpty
         }
 
         // Window roots can be unavailable for a frame during transitions. A short hold avoids
         // treating the target's keyboard or transient window as an app departure.
-        return if (nowElapsedMs - lastNonEmptyElapsedMs <= EMPTY_WINDOW_GRACE_MS) {
+        return if (nowElapsedMs - lastNonEmptyElapsedMs in 0..EMPTY_WINDOW_GRACE_MS) {
             lastNonEmpty
         } else {
-            emptySet()
+            EMPTY_WINDOWS
         }
     }
 
     private companion object {
+        val EMPTY_WINDOWS = VisibleWindows(emptySet(), emptyMap())
         const val EMPTY_WINDOW_GRACE_MS = 750L
     }
 }
